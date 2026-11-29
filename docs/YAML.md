@@ -575,7 +575,7 @@ The YAML handler allows YAML data to contain comments. The YAML handler consider
 
 The YAML handler implements implicit typing. Therefore, in order to avoid the "[Norway Problem](https://hitchdev.com/strictyaml/why/implicit-typing-removed/)", care should be taken to ensure that the appropriate quoting (or lack thereof) is used in order to obtain the appropriate data type.
 
-When implicit typing is insufficient for obtaining the appropriate data type, YAML tags can be used as a means of explicit typing. However, due to the risk of confusion, the risk of users misunderstanding the intentions of the tags used, and due to that the YAML handler's `reconstruct` method doesn't generally reconstruct tags except under specific circumstances, abuse of tags should be avoided, and should be used only when necessary.
+When implicit typing is insufficient for obtaining the appropriate data type, YAML tags can be used as a means of explicit typing. However, due to the risk of confusion, the risk of users misunderstanding the intentions of the tags used, and because the YAML handler's `reconstruct` method doesn't generally reconstruct tags except under specific circumstances, abuse of tags should be avoided, and should be used only when necessary.
 
 - When quoted (and assuming tags aren't used), the YAML handler will always resolve entries as strings.
 - The YAML handler will always resolve literals and folded entries as strings.
@@ -844,4 +844,4 @@ If you want, you can also restrict tags to values only, to prevent those tags fr
 ---
 
 
-Last Updated: 1 May 2026 (2026.05.01).
+Last Updated: 29 November 2026 (2026.11.29).

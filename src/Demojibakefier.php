@@ -1,6 +1,6 @@
 <?php
 /**
- * Demojibakefier (last modified: 2026.11.27).
+ * Demojibakefier (last modified: 2026.12.04).
  *
  * Intended to normalise the character encoding of a given string to a
  * preferred character encoding when the given string's byte sequences don't
@@ -488,7 +488,7 @@ class Demojibakefier extends CommonAbstract
             \xED[\x80-\x9F][\x80-\xBF]|
             \xF0[\x90-\xBF][\x80-\xBF]{2}|
             [\xF0-\xF3][\x80-\xBF]{3}|
-            \xF4[\x80-\x9F][\x80-\xBF]~',
+            \xF4[\x80-\x8F][\x80-\xBF]{2}~x',
             $String
         )) {
             $Arr['UTF-8']['Weight'] += 5;
@@ -563,7 +563,7 @@ class Demojibakefier extends CommonAbstract
         }
 
         $RateAZ = \preg_match_all('~[\x41-\x5A\x61-\x7A]~', $String) / $this->Len;
-        $EntrAZ = \round(\abs($RateAZ * \log($RateAZ, 2)), 2);
+        $EntrAZ = $RateAZ > 0 ? \round(\abs($RateAZ * \log($RateAZ, 2)), 2) : 0.0;
 
         /** More common versus less common byte sequences in 1-byte encodings. */
         foreach ([
@@ -591,7 +591,7 @@ class Demojibakefier extends CommonAbstract
         ] as $Encoding => $Bytes) {
             if (isset($Arr[$Encoding]['Weight'])) {
                 $RateThis = \preg_match_all('~' . $Bytes . '~', $String) / $this->Len;
-                $EntrThis = \round(\abs($RateThis * \log($RateThis, 2)), 2);
+                $EntrThis = $RateThis > 0 ? \round(\abs($RateThis * \log($RateThis, 2)), 2) : 0.0;
                 if ($EntrThis !== $EntrAZ) {
                     $Arr[$Encoding]['Weight'] += ($EntrThis > $EntrAZ) ? 0.5 : -0.5;
                 }

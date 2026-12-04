@@ -23,6 +23,9 @@ found at:
 
 - [2026.12.04]: Improved sensitive context handling.
 
+- [2026.12.04; Bug-fixes]: In the Demojibakefier: The UTF-8 weighting regex
+  lacked the x flag, and zero counts produced NAN weights.
+
 === Version/Release 2.16.2 ===
 PATCH RELEASE.
 

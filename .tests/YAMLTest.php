@@ -315,6 +315,9 @@ $ExpectedForSyntax = [
         'I am a number' => 123,
         'Does it work' => 'It works'
     ],
+    'A signed number' => 61,
+    'An exact float' => 1.0,
+    'A signed, exact float' => 1.0,
     'End of file' => ':-)'
 ];
 

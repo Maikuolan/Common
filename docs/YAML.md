@@ -618,6 +618,16 @@ array(2) {
 }
 ```
 
+Anchors can also be applied to block nodes, and used with the merge key:
+
+```YAML
+Base: &base
+ Foo: "Bar"
+Derived:
+ <<: *base
+ Baz: "Boo"
+```
+
 The YAML handler also supports inline variables (when correctly registered to the `Refs` property), which can be traversed via dot notation.
 
 Example inline variable usage:

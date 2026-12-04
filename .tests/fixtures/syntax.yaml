@@ -300,4 +300,44 @@ Support for inline entities(Hello World: "Hello World", I am a number: 123, Does
 A signed number: +61
 An exact float: 1.0
 A signed, exact float: +1.0
+Same-indent lists:
+ First list:
+ - "Foo"
+ - "Bar"
+ Second list:
+ # A comment between a key and its list.
+ - Name: "Baz"
+   Tags:
+   - "Boo"
+ - Name: "Moz"
+ After the lists: "Mar"
+Block anchors:
+ Base: &Block-Base
+  Foo: "Bar"
+  Nested:
+   Baz: "Boo"
+ Alias: *Block-Base
+ Merged:
+  <<: *Block-Base
+  Foo: "Overridden"
+ List: &Block.List
+ - "One"
+ - "Two"
+ List alias: *Block.List
+ Entries:
+  - &Block_Entry
+   Moz: "Mar"
+  - *Block_Entry
+  - <<: *Block_Entry
+    Lorem: "Ipsum"
+  - <<: *Block_Entry
+ Text: &BlockText |-
+  true
+ Text alias: *BlockText
+ Flow merge: {<<: *Block_Entry, Lorem: "Ipsum"}
+Compact mappings in sequences:
+ - Key:
+    Foo: "Bar"
+   Other: "Baz"
+ - Flow: {Foo: "Bar"}
 End of file: ":-)"

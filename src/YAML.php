@@ -115,6 +115,16 @@ class YAML extends CommonAbstract implements \Countable
     public $AllowObjectSerialize = false;
 
     /**
+     * @var array Anchors defined by block nodes, whose stored values are already resolved.
+     */
+    private $BlockAnchors = [];
+
+    /**
+     * @var string The name of an anchor awaiting the node of the last processed line.
+     */
+    private $LastAnchor = '';
+
+    /**
      * @var bool Whether to resolve timestamps to DateTimeImmutable objects.
      * @link https://yaml.org/type/timestamp.html
      */
@@ -299,6 +309,9 @@ class YAML extends CommonAbstract implements \Countable
 
         $TabLen = 0;
         $SoL = 0;
+        $MayIndentlessSeq = false;
+        $InIndentlessSeq = false;
+        $ThisBlockAnchor = '';
 
         /** Continues until there aren't any new lines to process remaining. */
         while ($SoL !== false) {
@@ -332,6 +345,28 @@ class YAML extends CommonAbstract implements \Countable
             /** Used for reconstruction. */
             if ($this->LastIndent === '') {
                 $this->LastIndent = \str_repeat(\substr($ThisLine, 0, 1), $ThisTab);
+            }
+
+            /**
+             * A block sequence may have the same indentation as its parent
+             * mapping key. It's gathered with one extra level of indentation.
+             * @link https://yaml.org/spec/1.2.2/#821-block-sequences
+             */
+            if ($MayIndentlessSeq || $InIndentlessSeq) {
+                $IsEntry = $ThisTab === $Depth && \preg_match('~^-(?:[ \t]|$)~', \substr($ThisLine, $ThisTab));
+                if ($MayIndentlessSeq) {
+                    $InIndentlessSeq = $IsEntry;
+                    $MayIndentlessSeq = false;
+                } elseif ($ThisTab <= $Depth) {
+                    $InIndentlessSeq = $IsEntry;
+                }
+                if ($InIndentlessSeq) {
+                    $ThisLine = ' ' . $ThisLine;
+                    $ThisTab++;
+                    if ($IsEntry) {
+                        $TabLen = $ThisTab;
+                    }
+                }
             }
 
             /**
@@ -445,13 +480,48 @@ class YAML extends CommonAbstract implements \Countable
                 $SendTo = '';
             }
 
+            /** The node of any pending anchor is now complete. */
+            $this->setBlockAnchor($ThisBlockAnchor, $Key, $Arr);
+
+            if ($IsEntityEnd || $IsFlowSwitchEnd) {
+                continue;
+            }
+
+            /**
+             * A mapping beginning on the same line as a sequence entry, and
+             * continuing on further lines, is processed as a nested node.
+             */
+            $Nested = '';
+            if (
+                !$this->MultiLine &&
+                !$this->MultiLineFolded &&
+                \preg_match('~^([ \t]*-[ \t]+)((?:"[^"]*"|\'[^\']*\'|[^\s\[\]{}"\'&*!|>#?-][^#]*?):(?:[ \t].*)?)$~', $ThisLine, $Compact)
+            ) {
+                $Column = \strlen($Compact[1]);
+                $NextTab = ($SoL !== false && \preg_match('~\G(?:[ \t]*(?:#[^\n]*)?\n)*([ \t]*)[^ \t\n#]~', $In, $Next, 0, $SoL)) ? \strlen($Next[1]) : 0;
+                if ($NextTab > $ThisTab || \preg_match('~(?::|: +[\[{].*[\]}])$~', $Compact[2])) {
+                    $Nested = \str_repeat(' ', $Column) . $Compact[2] . "\n";
+                    $ThisLine = \substr($ThisLine, 0, $ThisTab) . '-';
+                }
+            }
+
             /** Process the current line of the data at the current depth. */
-            if (!$IsEntityEnd && !$IsFlowSwitchEnd && !$this->processLine($ThisLine, $ThisTab, $Key, $Value, $Arr)) {
+            if (!$this->processLine($ThisLine, $ThisTab, $Key, $Value, $Arr)) {
                 return false;
             }
 
             /** Needed for non-scalar coercion (sequences, merges, etc). */
             $ThisBlockTag = $this->LastResolvedTag;
+            $ThisBlockAnchor = $this->LastAnchor;
+
+            if ($Nested !== '') {
+                $SendTo = $Nested;
+                $TabLen = $Column;
+                continue;
+            }
+
+            /** Whether a block sequence at this same indentation may follow. */
+            $MayIndentlessSeq = !\preg_match('~^[ \t]*-(?:[ \t]|$)~', $ThisLine) && \preg_match('~:(?:[ \t]+![^ \t]+)?$~', $ThisLine);
         }
 
         $Success = true;
@@ -511,6 +581,8 @@ class YAML extends CommonAbstract implements \Countable
                 $Arr += $this->merge($MergeData);
             }
         }
+
+        $this->setBlockAnchor($ThisBlockAnchor, $Key, $Arr);
 
         /** Exit. */
         return $Success;
@@ -662,16 +734,23 @@ class YAML extends CommonAbstract implements \Countable
             /** Check for anchors and populate if necessary. */
             $AnchorMatches = [];
             if (
-                \preg_match('~^&([\dA-Za-z]+) +(.*)$~', $Value, $AnchorMatches) &&
+                \preg_match('~^&([\dA-Za-z_.-]+) +(.*)$~', $Value, $AnchorMatches) &&
                 isset($AnchorMatches[1], $AnchorMatches[2])
             ) {
                 $Value = $AnchorMatches[2];
                 $this->Anchors[$AnchorMatches[1]] = $Value;
+                unset($this->BlockAnchors[$AnchorMatches[1]]);
             } elseif (
-                \preg_match('~^\*([\dA-Za-z]+)$~', $Value, $AnchorMatches) &&
-                isset($AnchorMatches[1], $this->Anchors[$AnchorMatches[1]])
+                \preg_match('~^\*([\dA-Za-z_.-]+)$~', $Value, $AnchorMatches) &&
+                \array_key_exists($AnchorMatches[1], $this->Anchors)
             ) {
                 $Value = $this->Anchors[$AnchorMatches[1]];
+                if (isset($this->BlockAnchors[$AnchorMatches[1]])) {
+                    if ($Tag !== '') {
+                        $Value = $this->coerce($Value, $EnforceScalar, $Tag);
+                    }
+                    return;
+                }
             }
 
             /** Check for inline variables. */
@@ -761,6 +840,24 @@ class YAML extends CommonAbstract implements \Countable
     }
 
     /**
+     * Populate an anchor belonging to a block node, once that node is complete.
+     *
+     * @param string $Name The anchor's name (reset by this method).
+     * @param string|int $Key The key of the node.
+     * @param array $Arr Where the node is stored.
+     * @return void
+     */
+    private function setBlockAnchor(string &$Name, $Key, array $Arr): void
+    {
+        if ($Name === '') {
+            return;
+        }
+        $this->Anchors[$Name] = $Arr[$Key] ?? null;
+        $this->BlockAnchors[$Name] = true;
+        $Name = '';
+    }
+
+    /**
      * Process a single line of YAML input.
      *
      * @param string $ThisLine The line to be processed.
@@ -776,6 +873,18 @@ class YAML extends CommonAbstract implements \Countable
         $this->LastResolvedTag = '';
 
         $this->IsBlockSeqChild = false;
+
+        /** Detach anchors belonging to nodes which begin on later lines. */
+        $this->LastAnchor = '';
+        if (\preg_match(
+            '~^([ \t]*(?:-|(?:- +)?(?:"[^"]*"|\'[^\']*\'|[^"\'\[{](?:(?!: ).)*?):))((?: +![^ ]+)?) +&([\dA-Za-z_.-]+)((?: +![^ ]+)?(?: +[|>][+-]?)?)$~',
+            $ThisLine,
+            $Detach
+        )) {
+            $this->LastAnchor = $Detach[3];
+            $ThisLine = $Detach[1] . $Detach[2] . $Detach[4];
+        }
+
         if ($ThisLine === '---') {
             $Key = '---';
             $Value = null;
@@ -1612,6 +1721,11 @@ class YAML extends CommonAbstract implements \Countable
                 $this->normaliseValue($Key, true);
                 $this->normaliseValue($Value);
                 $NewArr[$Key] = $Value;
+            }
+            if (isset($NewArr['<<']) && \is_array($NewArr['<<'])) {
+                $MergeData = $NewArr['<<'];
+                unset($NewArr['<<']);
+                $NewArr += $this->merge($MergeData);
             }
             $Arr = $NewArr;
             return true;

@@ -26,6 +26,11 @@ found at:
 - [2026.12.04; Bug-fixes]: In the Demojibakefier: The UTF-8 weighting regex
   lacked the x flag, and zero counts produced NAN weights.
 
+- [2026.12.04; Bug-fixes]: In the YAML handler: Block sequences with the same
+  indentation as their parent key, anchors on block nodes, merge keys within
+  flow mappings, and some compact mappings within sequences now parse
+  correctly. Anchor names may now contain "_", "-", and ".".
+
 === Version/Release 2.16.2 ===
 PATCH RELEASE.
 

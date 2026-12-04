@@ -318,6 +318,31 @@ $ExpectedForSyntax = [
     'A signed number' => 61,
     'An exact float' => 1.0,
     'A signed, exact float' => 1.0,
+    'Same-indent lists' => [
+        'First list' => ['Foo', 'Bar'],
+        'Second list' => [['Name' => 'Baz', 'Tags' => ['Boo']], ['Name' => 'Moz']],
+        'After the lists' => 'Mar'
+    ],
+    'Block anchors' => [
+        'Base' => ['Foo' => 'Bar', 'Nested' => ['Baz' => 'Boo']],
+        'Alias' => ['Foo' => 'Bar', 'Nested' => ['Baz' => 'Boo']],
+        'Merged' => ['Foo' => 'Overridden', 'Nested' => ['Baz' => 'Boo']],
+        'List' => ['One', 'Two'],
+        'List alias' => ['One', 'Two'],
+        'Entries' => [
+            ['Moz' => 'Mar'],
+            ['Moz' => 'Mar'],
+            ['Moz' => 'Mar', 'Lorem' => 'Ipsum'],
+            ['Moz' => 'Mar']
+        ],
+        'Text' => 'true',
+        'Text alias' => 'true',
+        'Flow merge' => ['Lorem' => 'Ipsum', 'Moz' => 'Mar']
+    ],
+    'Compact mappings in sequences' => [
+        ['Key' => ['Foo' => 'Bar'], 'Other' => 'Baz'],
+        ['Flow' => ['Foo' => 'Bar']]
+    ],
     'End of file' => ':-)'
 ];
 

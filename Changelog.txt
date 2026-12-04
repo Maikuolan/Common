@@ -21,6 +21,8 @@ found at:
   strings, empty arrays didn't round-trip, +.inf, 0o8, and several other small
   bugs now fixed.
 
+- [2026.12.04]: Improved sensitive context handling.
+
 === Version/Release 2.16.2 ===
 PATCH RELEASE.
 

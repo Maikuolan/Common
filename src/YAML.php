@@ -1,6 +1,6 @@
 <?php
 /**
- * YAML handler (last modified: 2026.11.27).
+ * YAML handler (last modified: 2026.12.04).
  *
  * This file is a part of the "common classes package", utilised by a number of
  * packages and projects, including CIDRAM and phpMussel.
@@ -70,12 +70,22 @@ class YAML extends CommonAbstract implements \Countable
     /**
      * @var string Which PHP string functions tag coercion can leverage.
      */
-    public $AllowedStringTagsPattern = '~^(?:addslashes|bin2hex|hex2bin|html(?:_entity_decode|entities|specialchars(?:_decode)?)|lcfirst|nl2br|ord|quotemeta|str(?:_rot13|_shuffle|ip(?:_tags|c?slashes)|len|rev|tolower|toupper)|ucfirst|ucwords)$~';
+    public $AllowedStringTagsPattern = '~^(?:addslashes|bin2hex|hex2bin|html(?:_entity_decode|entities|specialchars(?:_decode)?)|lcfirst|nl2br|quotemeta|str(?:_rot13|_shuffle|ip(?:_tags|c?slashes)|len|rev|tolower|toupper)|ucfirst|ucwords)$~';
 
     /**
      * @var string Which numeric PHP functions tag coercion can leverage.
      */
-    public $AllowedNumericTagsPattern = '~^(?:a(?:bs|cosh?|sinh?|tanh?)|ceil|chr|cosh?|dec(?:bin|hex|oct)|deg2rad|exp(?:m1)?|floor|log1[0p]|rad2deg|round|sinh?|tanh?|sqrt)$~';
+    public $AllowedNumericTagsPattern = '~^(?:abs|ceil|floor|round)$~';
+
+    /**
+     * @var string Which integer PHP functions tag coercion can leverage.
+     */
+    public $AllowedIntegerTagsPattern = '~^dec(?:bin|hex|oct)$~';
+
+    /**
+     * @var string Which float PHP functions tag coercion can leverage.
+     */
+    public $AllowedFloatTagsPattern = '~^(?:a?(?:cos|sin|tan)h?|deg2rad|exp(?:m1)?|floor|log1[0p]|rad2deg|round|sqrt)$~';
 
     /**
      * @var int The depth at which flows will be rebuilt.
@@ -1291,7 +1301,7 @@ class YAML extends CommonAbstract implements \Countable
 
         /** PHP constants. */
         if ($Tag === 'php/const') {
-            return \is_string($Value) && $Value !== '' && \defined($Value) ? constant($Value) : $Value;
+            return \is_string($Value) && $Value !== '' && \defined($Value) ? \constant($Value) : $Value;
         }
 
         /** For extending with other scalar coercion. */
@@ -1313,7 +1323,7 @@ class YAML extends CommonAbstract implements \Countable
             if (\preg_match($this->AllowedStringTagsPattern, $Tag) && \function_exists($Tag)) {
                 /** Needed to ensure that older PHP versions are consistent with PHP 8.1's behaviour. */
                 if (\preg_match('~^(?:html(?:_entity_decode|entities|specialchars(?:_decode)?))$~', $Tag)) {
-                    return $Tag($Value, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401);
+                    return $Tag($Value, \ENT_QUOTES | \ENT_SUBSTITUTE | \ENT_HTML401);
                 }
 
                 /** Default function invocation. */
@@ -1322,8 +1332,15 @@ class YAML extends CommonAbstract implements \Countable
         }
 
         /** Permitted numeric PHP functions. */
-        if (\is_numeric($Value) && \preg_match($this->AllowedNumericTagsPattern, $Tag) && \function_exists($Tag)) {
-            return $Tag($Value);
+        if (\is_numeric($Value) && \function_exists($Tag)) {
+            if (\preg_match($this->AllowedNumericTagsPattern, $Tag)) {
+                $Value = \strpos($Value, '.') === false ? (int)$Value : (float)$Value;
+                return $Tag($Value);
+            } elseif (\preg_match($this->AllowedIntegerTagsPattern, $Tag)) {
+                return $Tag((int)$Value);
+            } elseif (\preg_match($this->AllowedFloatTagsPattern, $Tag)) {
+                return $Tag((float)$Value);
+            }
         }
 
         /** The specified tag isn't supported. Return the value verbatim. */
@@ -1563,6 +1580,37 @@ class YAML extends CommonAbstract implements \Countable
             $NewArr[$Key] = $Value;
         }
         return $NewArr;
+    }
+
+    /**
+     * Wrapper for ord.
+     *
+     * @param string $In Input.
+     * @return int Output.
+     */
+    private function ordTag($In)
+    {
+        if (\strlen($In) > 0) {
+            $In = \substr($In, 0, 1);
+        } else {
+            return 0;
+        }
+        return \ord($In);
+    }
+
+    /**
+     * Wrapper for chr.
+     *
+     * @param string $In Input.
+     * @return string Output.
+     */
+    private function chrTag($In)
+    {
+        $In = (int)$In;
+        if ($In < 0 || $In > 255) {
+            return '';
+        }
+        return \chr($In);
     }
 
     /**

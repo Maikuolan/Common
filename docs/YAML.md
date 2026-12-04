@@ -507,11 +507,7 @@ public $EscapeBySpec = false;
 
 Indicates whether to escape according to the YAML specification.
 
-#### Escaping.
-
 When `EscapeBySpec` is set to `true`, escaping is performed in accordance with the YAML specification. For single-quoted strings (but *not* for double-quoted strings), apostrophes (`'`) are escaped with another apostrophe (`That's how it is -> That''s how it is`). For double-quoted strings (but *not* for single-quoted strings), all non-printable bytes, hashes (`#`), back-slashes (`\`), and extended characters (e.g., `\n`, `\r`, `\t`, etc) are escaped. For literals, folded lines, and any other kinds of quotes, no escaping is performed. Whether `EscapeBySpec` is set to `true` or `false`, escaping behaves the same way, with the exception that double-quotes (`"`) and back-slashes (`\`) are escaped when `EscapeBySpec` is set to `true` (for double-quoted strings), but not when `EscapeBySpec` is set to `false`.
-
-#### Unescaping.
 
 `EscapeBySpec` influences only escaping; it has no influence on unescaping. Unescaping is always performed in accordance with the YAML specification. For single-quoted strings (but *not* for double-quoted strings), apostrophes (`'`) are unescaped. For double-quoted strings (but *not* for single-quoted strings), any bytes escaped according to UTF-8 (`\x..`), UTF-16 (`\u....`), UTF-32 (`\U........`), etc are unescaped, and all extended characters (e.g., `\n`, `\r`, `\t`, etc) are unescaped. For literals, folded lines, and any other kinds of quotes, no unescaping is performed.
 
@@ -522,16 +518,28 @@ public $Quotes = '"';
 The preferred style of quotes to use for strings (double `"`, or single `'`) for when reconstructing YAML data.
 
 ```PHP
-public $AllowedStringTagsPattern = '~^(?:addslashes|bin2hex|hex2bin|html(?:_entity_decode|entities|specialchars(?:_decode)?)|lcfirst|nl2br|ord|quotemeta|str(?:_rot13|_shuffle|ip(?:_tags|c?slashes)|len|rev|tolower|toupper)|ucfirst|ucwords)$~';
+public $AllowedStringTagsPattern = '~^(?:addslashes|bin2hex|hex2bin|html(?:_entity_decode|entities|specialchars(?:_decode)?)|lcfirst|nl2br|quotemeta|str(?:_rot13|_shuffle|ip(?:_tags|c?slashes)|len|rev|tolower|toupper)|ucfirst|ucwords)$~';
 ```
 
 The `coerce` method uses this regular expression to determine whether the tag specified matches the name of a string function that the YAML handler considers safe to use for manipulating the data in question. Tags matching the pattern will leverage the corresponding PHP function only if the applicable value is a string. The property is made public in order to allow the pattern to be modified when necessary, though care is recommended when doing so (e.g., allowing functions such as `eval` would likely introduce *severe* vulnerabilities to the implementation, so should never be allowed unless absolutely necessary).
 
 ```PHP
-public $AllowedNumericTagsPattern = '~^(?:a(?:bs|cosh?|sinh?|tanh?)|ceil|chr|cosh?|dec(?:bin|hex|oct)|deg2rad|exp(?:m1)?|floor|log1[0p]|rad2deg|round|sinh?|tanh?|sqrt)$~';
+public $AllowedNumericTagsPattern = '~^(?:abs|ceil|floor|round)$~';
 ```
 
 The `coerce` method uses this regular expression to determine whether the tag specified matches the name of a numeric function that the YAML handler considers safe to use for manipulating the data in question. Tags matching the pattern will leverage the corresponding PHP function only if the applicable value is numeric (e.g., an integer, float, or number-like string). The property is made public in order to allow the pattern to be modified when necessary, though care is recommended when doing so.
+
+```PHP
+public $AllowedIntegerTagsPattern = '~^dec(?:bin|hex|oct)$~';
+```
+
+The `coerce` method uses this regular expression to determine whether the tag specified matches the name of an integer function that the YAML handler considers safe to use for manipulating the data in question. Tags matching the pattern will leverage the corresponding PHP function only if the applicable value is an integer. The property is made public in order to allow the pattern to be modified when necessary, though care is recommended when doing so.
+
+```PHP
+public $AllowedFloatTagsPattern = '~^(?:a?(?:cos|sin|tan)h?|deg2rad|exp(?:m1)?|floor|log1[0p]|rad2deg|round|sqrt)$~';
+```
+
+The `coerce` method uses this regular expression to determine whether the tag specified matches the name of a float function that the YAML handler considers safe to use for manipulating the data in question. Tags matching the pattern will leverage the corresponding PHP function only if the applicable value is a float. The property is made public in order to allow the pattern to be modified when necessary, though care is recommended when doing so.
 
 ```PHP
 public $FlowRebuildDepth = 32;
@@ -844,4 +852,4 @@ If you want, you can also restrict tags to values only, to prevent those tags fr
 ---
 
 
-Last Updated: 29 November 2026 (2026.11.29).
+Last Updated: 4 December 2026 (2026.12.04).

@@ -283,7 +283,7 @@ The first parameter (`$URI`) is the URL or URI of the resource that you want to 
 
 When sending an HTTP/S request, the second parameter (`$Params`) is an optional, associative array of key-value pairs for any POST fields you may want to send along with your request.
 
-- When using curl: If provided and not empty, `CURLOPT_POST` will be `true`, and the POST fields will be populated to `CURLOPT_POSTFIELDS`. Otherwise, `CURLOPT_POST` will be `false`. 
+- When using curl: If provided and not empty, `CURLOPT_POST` will be `true`, and the POST fields will be populated to `CURLOPT_POSTFIELDS`. Otherwise, `CURLOPT_POST` will be `false`.
 - When using `fopen` with streams: If provided and not empty, the POST fields will be populated to the stream context.
 
 When sending an FTP/S request, if sending the request to a server requiring a username and password, include an element with the key `USERPWD`, the value containing the required username and password as `Username:Password`.

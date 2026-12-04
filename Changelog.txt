@@ -13,6 +13,10 @@ found at:
 
 - [2026.11.27]: Normalised casing for hex escapes.
 
+- [2026.12.04; Bug-fix]: Fixed/Reintroduced chr/ord support to the YAML handler
+  and separated allowed numeric functions by exact expected parameter type (int
+  or float).
+
 === Version/Release 2.16.2 ===
 PATCH RELEASE.
 

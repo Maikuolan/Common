@@ -17,6 +17,10 @@ found at:
   and separated allowed numeric functions by exact expected parameter type (int
   or float).
 
+- [2026.12.04; Bug-fixes]: In the YAML handler: -5, +5 and -1.5 loaded as
+  strings, empty arrays didn't round-trip, +.inf, 0o8, and several other small
+  bugs now fixed.
+
 === Version/Release 2.16.2 ===
 PATCH RELEASE.
 

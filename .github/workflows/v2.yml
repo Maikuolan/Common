@@ -34,7 +34,7 @@ jobs:
     with:
      php-version: ${{ matrix.php-versions }}
      extensions: pcre, iconv, pdo_sqlite, apcu, redis, memcached
-     ini-values: apc.enable_cli=1
+     ini-values: apc.enable_cli=1, apc.use_request_time=0
 
   - name: Validate composer.json and composer.lock
     run: composer validate

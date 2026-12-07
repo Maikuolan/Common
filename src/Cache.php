@@ -664,7 +664,9 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             }
             \ksort($Working, \SORT_NUMERIC);
             foreach ($Working as $TTL => $Values) {
-                if (apcu_store($Values, null, $TTL)) {
+                /** When given an array, APCu returns an array of the keys which failed (empty when none did). */
+                $Failed = apcu_store($Values, null, $TTL);
+                if ($Failed === true || (\is_array($Failed) && \count($Failed) < \count($Values))) {
                     $Success = $this->Modified = true;
                 }
             }
@@ -1139,6 +1141,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             if (empty($Data['cache_list'])) {
                 return [];
             }
+            $Now = \time();
             $Output = [];
             foreach ($Data['cache_list'] as $Entry) {
                 if (
@@ -1148,8 +1151,11 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 ) {
                     continue;
                 }
-                $Key = \substr($Entry['info'], $PrefixLen);
                 $Creation = $Entry['creation_time'] ?? 0;
+                if (!empty($Entry['ttl']) && $Creation + $Entry['ttl'] < $Now) {
+                    continue;
+                }
+                $Key = \substr($Entry['info'], $PrefixLen);
                 $Entry['Data'] = $this->getEntry($Key);
                 $Output[$Key] = $Entry['ttl'] > 0 ? [
                     'Data' => $Entry['Data'],
@@ -1258,6 +1264,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             if (empty($Data['cache_list'])) {
                 return [];
             }
+            $Now = \time();
             foreach ($Data['cache_list'] as $Entry) {
                 if (
                     empty($Entry['info']) ||
@@ -1271,6 +1278,9 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                     continue;
                 }
                 $Creation = $Entry['creation_time'] ?? 0;
+                if (!empty($Entry['ttl']) && $Creation + $Entry['ttl'] < $Now) {
+                    continue;
+                }
                 $Entry['Data'] = $this->getEntry($Key);
                 $Set[$Key] = $Entry['ttl'] > 0 ? [
                     'Data' => $Entry['Data'],
@@ -1586,7 +1596,11 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             if (empty($Data['cache_list'])) {
                 return $Output;
             }
+            $Now = \time();
             foreach ($Data['cache_list'] as $Entry) {
+                if (!empty($Entry['ttl']) && ($Entry['creation_time'] ?? 0) + $Entry['ttl'] < $Now) {
+                    continue;
+                }
                 if (!empty($Entry['info']) && \is_string($Entry['info']) && ($PrefixLen === 0 || \substr($Entry['info'], 0, $PrefixLen) === $this->Prefix)) {
                     $Output++;
                 }

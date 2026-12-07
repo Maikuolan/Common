@@ -373,6 +373,43 @@ foreach ($CacheTestMechanisms as $CacheTestName => $CacheTestMechanism) {
         $Check(\array_keys($Cache->exposeWorkingDataArray()) === ['pfx_k'] && $Cache->getEntry('k') === 'v', 'Prefixing an array.');
     }
     $Cache = null;
+
+    /** Memcached keeps its own index of names (it can't list keys), which is split into parts and shared. */
+    if ($CacheTestName === 'Memcached') {
+        $Where = \explode(':', (string)\getenv('COMMON_CACHE_TESTS_MEMCACHED'));
+        $Raw = new \Memcached();
+        $Raw->addServer($Where[0], (int)$Where[1]);
+
+        /** An index written by an earlier version (a single item) should still be understood, then migrated. */
+        $Make('')->clearCache();
+        $Raw->set('old_pfx_' . 'a', 'A', 0);
+        $Raw->set('old_pfx_' . 'b', 'B', 0);
+        $Raw->set('old_pfx___Indexes', "a\nb", 0);
+        $Old = $Make('old_pfx_');
+        $Check(\count($Old) === 2 && $Keys($Old) === ['a', 'b'], 'An index from an earlier version should be read.');
+        $Old->setEntry('c', 'C', 0);
+        $Old = null;
+        $Old = $Make('old_pfx_');
+        $Check($Keys($Old) === ['a', 'b', 'c'], 'An index from an earlier version should be kept after being migrated.');
+        $Check($Raw->get('old_pfx___Indexes') === false, 'The earlier version\'s index item should be removed once migrated.');
+        $Old->clearCache();
+        $Old = null;
+
+        /** Far more names than fit in one item (the default limit is 1MB). */
+        $Many = [];
+        for ($Number = 0; $Number < 30000; $Number++) {
+            $Many['a-fairly-long-cache-entry-name-number-' . $Number] = (string)$Number;
+        }
+        $Big = $Make('big_');
+        $Check($Big->setEntries($Many) === true, 'Setting a very large number of entries.');
+        $Big = null;
+        $Big = $Make('big_');
+        $Check(\count($Big) === 30000, 'The index should track a very large number of entries.');
+        $Check($Big->getEntry('a-fairly-long-cache-entry-name-number-29999') === '29999', 'Getting from a very large cache.');
+        $Check($Big->deleteAllEntriesWhere('~number-1\d{4}$~') === true && \count($Big) === 20000, 'Deleting by pattern from a very large cache.');
+        $Big->clearCache();
+        $Big = null;
+    }
     echo 'Passed: ' . $Case . ' [' . $CacheTestName . ']' . PHP_EOL;
 }
 

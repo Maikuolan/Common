@@ -117,6 +117,13 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     private $Modified = false;
 
     /**
+     * @var int How many items the Memcached index is split across. Memcached
+     *      items are limited to (by default) 1MB each, so one item for the
+     *      whole index would cap how many entries could be tracked.
+     */
+    public const INDEX_SHARDS = 16;
+
+    /**
      * @var mixed Cache working object (needed by a number of mechanisms).
      */
     private $WorkingData = null;
@@ -285,15 +292,58 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     }
 
     /**
-     * Get the key used to store the shared index for Memcached.
+     * Get the key used to store a part of the shared index for Memcached.
      *
+     * @param int|null $Shard Which part of the index (null for the single
+     *      item used by earlier versions, before the index was split).
      * @return string The key.
      */
-    private function indexesKey(): string
+    private function indexesKey(?int $Shard = null): string
     {
-        $Key = $this->Prefix . '__Indexes';
+        $Key = $this->Prefix . '__Indexes' . ($Shard === null ? '' : '.' . $Shard);
         $this->enforceKeyLimit($Key);
         return $Key;
+    }
+
+    /**
+     * Which part of the index a name belongs to.
+     *
+     * @param string $Index The name of the cache entry.
+     * @return int The part of the index.
+     */
+    private function indexShard(string $Index): int
+    {
+        return (\crc32($Index) & 0x7fffffff) % self::INDEX_SHARDS;
+    }
+
+    /**
+     * Reads the shared index into this instance.
+     *
+     * @return void
+     */
+    private function loadIndexes(): void
+    {
+        $Keys = [$this->indexesKey()];
+        for ($Shard = 0; $Shard < self::INDEX_SHARDS; $Shard++) {
+            $Keys[] = $this->indexesKey($Shard);
+        }
+        $Found = $this->WorkingData->getMulti($Keys);
+        if (!\is_array($Found)) {
+            return;
+        }
+        foreach ($Keys as $Number => $Key) {
+            if (!isset($Found[$Key]) || !\is_string($Found[$Key]) || $Found[$Key] === '') {
+                continue;
+            }
+            $Names = \explode("\n", $Found[$Key]);
+            $this->Indexes += \array_fill_keys($Names, true);
+            if ($Number === 0) {
+                /** Index from an earlier version: Moved into the split index when next saved. */
+                foreach ($Names as $Name) {
+                    $this->indexAdd($Name);
+                }
+            }
+        }
     }
 
     /**
@@ -331,32 +381,62 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
      * shared index since this instance read it, only this instance's own
      * additions and removals are applied to whatever is currently stored
      * (using compare-and-swap, so that concurrent writers aren't overwritten).
+     * Only the parts of the index which this instance changed are written.
      *
      * @return bool True on success; False on failure.
      */
     private function saveIndexes(): bool
     {
-        $Key = $this->indexesKey();
-        for ($Attempt = 0; $Attempt < 5; $Attempt++) {
-            $Current = $this->WorkingData->get($Key, null, \Memcached::GET_EXTENDED);
-            $Names = [];
-            if (\is_array($Current) && isset($Current['value']) && \is_string($Current['value']) && $Current['value'] !== '') {
-                $Names = \array_fill_keys(\explode("\n", $Current['value']), true);
+        $Parts = [];
+        foreach ([$this->IndexesAdded, $this->IndexesRemoved] as $Changes) {
+            foreach ($Changes as $Name => $Unused) {
+                $Parts[$this->indexShard((string)$Name)] = true;
             }
-            $Names = \array_diff_key($Names + $this->IndexesAdded, $this->IndexesRemoved);
-            $Data = \implode("\n", \array_keys($Names));
-            if (!\is_array($Current) || !isset($Current['cas'])) {
-                if ($this->WorkingData->add($Key, $Data, 0)) {
+        }
+        $Success = true;
+        foreach ($Parts as $Shard => $Unused) {
+            $Key = $this->indexesKey($Shard);
+            for ($Attempt = 0; $Attempt < 5; $Attempt++) {
+                $Current = $this->WorkingData->get($Key, null, \Memcached::GET_EXTENDED);
+                $Names = [];
+                if (\is_array($Current) && isset($Current['value']) && \is_string($Current['value']) && $Current['value'] !== '') {
+                    $Names = \array_fill_keys(\explode("\n", $Current['value']), true);
+                }
+                foreach ($this->IndexesAdded as $Name => $Unused) {
+                    if ($this->indexShard((string)$Name) === $Shard) {
+                        $Names[$Name] = true;
+                    }
+                }
+                foreach ($this->IndexesRemoved as $Name => $Unused) {
+                    if ($this->indexShard((string)$Name) === $Shard) {
+                        unset($Names[$Name]);
+                    }
+                }
+                $Data = \implode("\n", \array_keys($Names));
+                if (!\is_array($Current) || !isset($Current['cas'])) {
+                    if ($this->WorkingData->add($Key, $Data, 0)) {
+                        break;
+                    }
+                } elseif ($this->WorkingData->cas($Current['cas'], $Key, $Data, 0)) {
                     break;
                 }
-            } elseif ($this->WorkingData->cas($Current['cas'], $Key, $Data, 0)) {
-                break;
             }
+            if ($Attempt >= 5) {
+                $Success = false;
+                continue;
+            }
+            foreach ($this->Indexes as $Name => $Unused) {
+                if ($this->indexShard((string)$Name) === $Shard) {
+                    unset($this->Indexes[$Name]);
+                }
+            }
+            $this->Indexes += $Names;
         }
-        if ($Attempt >= 5) {
+        if (!$Success) {
             return false;
         }
-        $this->Indexes = $Names;
+        /** Everything is in the split index now, so any single-item index from an earlier version can go. */
+        $this->WorkingData->delete($this->indexesKey());
         $this->IndexesAdded = $this->IndexesRemoved = [];
         $this->ModifiedIndexes = false;
         return true;
@@ -379,10 +459,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 $this->WorkingData = new \Memcached();
                 if ($this->WorkingData->addServer($this->MemcachedHost, $this->MemcachedPort)) {
                     $this->Using = 'Memcached';
-                    $Indexes = $this->WorkingData->get($this->indexesKey());
-                    if (\is_string($Indexes) && $Indexes !== '') {
-                        $this->Indexes = \array_fill_keys(\explode("\n", $Indexes), true);
-                    }
+                    $this->loadIndexes();
                     return true;
                 }
                 $this->WorkingData = null;

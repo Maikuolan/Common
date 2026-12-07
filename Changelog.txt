@@ -56,7 +56,7 @@ found at:
   counted the index, which can't know about expiry, so an expired entry was
   still counted until something else removed it. It now checks which indexed
   keys still exist (getMulti, 100 at a time) and drops the missing ones from
-  the index.
+  the index. Implemented sharding for Memcached indexes.
 
 === Version/Release 2.16.2 ===
 PATCH RELEASE.

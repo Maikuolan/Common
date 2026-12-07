@@ -570,7 +570,7 @@ Whether to allow object serialisation. True will allow the `reconstruct` method 
 
 ### Supported data types.
 
-The YAML handler supports arrays (or using YAML terminology, collections, mappings, sequences, etc), integers, floats, booleans, null, strings (single-quoted, double-quoted, etc), literal-style strings (`|`), folded-style strings (`>`), hexadecimal number notation (`0x`), binary number notation (`0b`), and octal number notation (`0o`).
+The YAML handler supports arrays (or using YAML terminology, collections, mappings, sequences, etc), integers, floats, booleans, null, strings (single-quoted, double-quoted, etc), literal-style strings (`|`), folded-style strings (`>`) (including chomping indicators, indentation indicators, or both; e.g., `|-`, `>+`, `|2`, `>2-`), hexadecimal number notation (`0x`), binary number notation (`0b`), and octal number notation (`0o`).
 
 The YAML handler does not (per PHP terminology) support callables, closures, enums, or non-stringable, non-stdClass objects (except when `AllowObjectUnserialize` is set to `true`, which should be generally avoided except when absolutely necessary). If unsupported data types are supplied to `reconstruct`, a fatal error will occur. Don't ever do this.
 
@@ -579,7 +579,7 @@ The YAML handler does not (per PHP terminology) support callables, closures, enu
 
 ### Comments and implicit typing.
 
-The YAML handler allows YAML data to contain comments. The YAML handler considers all data, beginning with a non-escaped hash (`#`), and ending at any valid line ending (e.g., `\n`, `\r`), to be a comment. Therefore, all hashes *not* intended to indicate the beginning of a comment should be properly escaped (i.e., like `\#`), in order to ensure the YAML data is processed as intended.
+The YAML handler allows YAML data to contain comments. As per the specification, a hash (`#`) begins a comment (ending at any valid line ending, e.g., `\n`, `\r`) only when it's at the beginning of a line or follows whitespace, and not when it's inside of a quoted string or a quoted key (e.g., `Foo: "bar # baz"` and `Foo: bar#baz` both contain no comment). The content of literal (`|`) and folded (`>`) blocks is never treated as a comment. Hashes outside of quotes which follow whitespace, but which are *not* intended to indicate the beginning of a comment, should be escaped (i.e., like `\#`), in order to ensure the YAML data is processed as intended.
 
 The YAML handler implements implicit typing. Therefore, in order to avoid the "[Norway Problem](https://hitchdev.com/strictyaml/why/implicit-typing-removed/)", care should be taken to ensure that the appropriate quoting (or lack thereof) is used in order to obtain the appropriate data type.
 
@@ -661,7 +661,7 @@ __[Tags](https://yaml.org/type/)__ | __Supported__
 :--|:--
 [`!!map`](https://yaml.org/type/map.html)<br />[`!!omap`](https://yaml.org/type/omap.html) | Both are supported (resolves to an associative array). However, because PHP arrays always have an "order" (i.e., a key index), I see no effective difference between `!!map` and `!!omap` in the context of a YAML handler written for PHP. Therefore, both tags resolve at the same block of code within the YAML handler and have the same effect. Also worth noting that keys must come from somewhere: If these tags are applied to a non-array or a non-associative array (therefore meaning there aren't any keys to start with), the effect will be automatically assigned keys (i.e., a numeric array; equivalent to `!!seq`). Therefore, practical applications of this tag in the context of the YAML handler are likely to be limited.
 [`!!pairs`](https://yaml.org/type/pairs.html) | Yes. Resolves to a numeric array of single-element arrays, which preserves both order and duplicate keys.
-[`!!set`](https://yaml.org/type/set.html) | Yes. Resolves to an array with all null values.
+[`!!set`](https://yaml.org/type/set.html) | Yes. Resolves to an array with all null values. The members can be given as the keys of a mapping (`? a`, `a:`, or `{a, b}`) or as the values of a sequence (`[a, b]`).
 [`!!seq`](https://yaml.org/type/seq.html) | Yes. Resolves to a numeric array.
 [`!!binary`](https://yaml.org/type/binary.html) | Yes. Uses PHP's `base64_decode()` function internally.
 [`!!bool`](https://yaml.org/type/bool.html) | Yes.
@@ -686,13 +686,13 @@ __Examples from [2.2. Structures](https://yaml.org/spec/1.2.2/#22-structures)__ 
 2.9 Single Document with Two Comments | Same as above.
 2.10 Node for “`Sammy Sosa`” appears twice in this document | Same as above.
 2.11 Mapping between Sequences | Nope. The YAML handler treats "complex mapping keys" as sequences of null values, so having key/value pairs immediately follow on from that, all within the same line, won't work as expected.
-2.12 Compact Nested Mapping | Yes, but the allowance for one less space as per noted under "8.21 Block Scalar Nodes" isn't yet supported by the YAML handler (I'll fix that at some point in the future if/when I figure out how).
+2.12 Compact Nested Mapping | Yes. Block sequences can also have the same indentation as the mapping key which they belong to (the "one less space" allowance).
 __Examples from [2.3. Scalars](https://yaml.org/spec/1.2.2/#23-scalars)__ | __Will using the YAML handler to process it produce the desired results?__
 2.13 In literals, newlines are preserved | It *would*. Except that, the YAML handler doesn't understand "`--- \|`" properly.<br />To produce the desired results, "`---: \|`" would need to be used instead.
 2.14 In the folded scalars, newlines become spaces | It *would*. Except that, the YAML handler doesn't understand "`--- >`" properly.<br />To produce the desired results, "`---: >`" would need to be used instead.
 2.15 Folded newlines are preserved for “more indented” and blank lines | Same as above.
 2.16 Indentation determines scope | Yes.
-2.17 Quoted Scalars | For everything other than the "not a comment" line. The YAML handler requires that all hashes be escaped in order to not be recognised as comments, and the hash in the example isn't escaped.
+2.17 Quoted Scalars | Yes.
 2.18 Multi-line Flow Scalars | Nope. Please use "`\|`" to do that with the YAML handler.
 __Examples from [2.4. Tags](https://yaml.org/spec/1.2.2/#24-tags)__ | __Will using the YAML handler to process it produce the desired results?__
 Example 2.19 Integers | Yes.
@@ -701,8 +701,8 @@ Example 2.21 Miscellaneous | It isn't possible to have `null` keys in PHP arrays
 Example 2.22 Timestamps | *Kind of*. The data will be there as expected, but there's no native "timestamp" data type available to PHP, and the YAML handler treats timestamps as normal strings, so you'll get strings.
 Example 2.23 Various Explicit Tags | Obviously, the YAML handler doesn't support any kind of `!something` tag. Aside from that though, yes; supported.
 Example 2.24 Global Tags | The YAML handler doesn't support, and ignores global tags, so no; not supported.
-Example 2.25 Unordered Sets | Yes.
-Example 2.26 Ordered Mappings | Yes.
+Example 2.25 Unordered Sets | Yes, except that, as with 2.13 and 2.14, the YAML handler doesn't understand a tag on the same line as the "start of document" marker ("`--- !!set`"). The set works when it's the value of a key (e.g., "`Set: !!set`" followed by the members on the following lines).
+Example 2.26 Ordered Mappings | Yes, with the same exception as 2.25 ("`--- !!omap`" isn't understood; use the tag on a key's value instead).
 __[Character encodings](https://yaml.org/spec/1.2.2/#52-character-encodings)__ | __Supported__
 UTF-32BE (Explicit BOM) | Yes.
 UTF-32BE (ASCII first character) | Yes.
@@ -862,4 +862,4 @@ If you want, you can also restrict tags to values only, to prevent those tags fr
 ---
 
 
-Last Updated: 4 December 2026 (2026.12.04).
+Last Updated: 8 December 2026 (2026.12.08).

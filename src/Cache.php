@@ -132,6 +132,16 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     private $ModifiedIndexes = false;
 
     /**
+     * @var array Index entries added by this instance (merged into the shared index when saving).
+     */
+    private $IndexesAdded = [];
+
+    /**
+     * @var array Index entries removed by this instance (removed from the shared index when saving).
+     */
+    private $IndexesRemoved = [];
+
+    /**
      * @var bool Whether an attempt has already been made to clear expired PDO entries.
      */
     private $PDOAlreadyCleared = false;
@@ -169,17 +179,17 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     /**
      * @var string Prepared get all query for SQLite with PDO using configured prefix.
      */
-    public const GET_ALL_QUERY_WPREFIX_DPIPE = 'SELECT * FROM `Cache` WHERE `Key` LIKE :prefix || \'%\'';
+    public const GET_ALL_QUERY_WPREFIX_DPIPE = 'SELECT * FROM `Cache` WHERE `Key` LIKE :prefix || \'%\' ESCAPE \'!\'';
 
     /**
      * @var string Prepared get all query for MySQL/MariaDB/PostgreSQL/SQLSrv with PDO using configured prefix.
      */
-    public const GET_ALL_QUERY_WPREFIX_CONCAT = 'SELECT * FROM `Cache` WHERE `Key` LIKE CONCAT(:prefix, \'%\')';
+    public const GET_ALL_QUERY_WPREFIX_CONCAT = 'SELECT * FROM `Cache` WHERE `Key` LIKE CONCAT(:prefix, \'%\') ESCAPE \'!\'';
 
     /**
      * @var string Prepared get all query for 4D with PDO using configured prefix.
      */
-    public const GET_ALL_QUERY_WPREFIX_PLUS = 'SELECT * FROM `Cache` WHERE `Key` LIKE :prefix + \'%\'';
+    public const GET_ALL_QUERY_WPREFIX_PLUS = 'SELECT * FROM `Cache` WHERE `Key` LIKE :prefix + \'%\' ESCAPE \'!\'';
 
     /**
      * @var string Prepared count all query for PDO.
@@ -189,17 +199,17 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     /**
      * @var string Prepared count all query for SQLite with PDO using configured prefix.
      */
-    public const COUNT_ALL_QUERY_WPREFIX_DPIPE = 'SELECT COUNT(*) FROM `Cache` WHERE `Key` LIKE :prefix || \'%\'';
+    public const COUNT_ALL_QUERY_WPREFIX_DPIPE = 'SELECT COUNT(*) FROM `Cache` WHERE `Key` LIKE :prefix || \'%\' ESCAPE \'!\'';
 
     /**
      * @var string Prepared count all query for MySQL/MariaDB/PostgreSQL/SQLSrv with PDO using configured prefix.
      */
-    public const COUNT_ALL_QUERY_WPREFIX_CONCAT = 'SELECT COUNT(*) FROM `Cache` WHERE `Key` LIKE CONCAT(:prefix, \'%\')';
+    public const COUNT_ALL_QUERY_WPREFIX_CONCAT = 'SELECT COUNT(*) FROM `Cache` WHERE `Key` LIKE CONCAT(:prefix, \'%\') ESCAPE \'!\'';
 
     /**
      * @var string Prepared count all query for 4D with PDO using configured prefix.
      */
-    public const COUNT_ALL_QUERY_WPREFIX_PLUS = 'SELECT COUNT(*) FROM `Cache` WHERE `Key` LIKE :prefix + \'%\'';
+    public const COUNT_ALL_QUERY_WPREFIX_PLUS = 'SELECT COUNT(*) FROM `Cache` WHERE `Key` LIKE :prefix + \'%\' ESCAPE \'!\'';
 
     /**
      * @var int Number of seconds to try flocking a resource before giving up.
@@ -240,7 +250,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     {
         if ($this->Using === 'Memcached') {
             if ($this->ModifiedIndexes) {
-                $this->setEntry('__Indexes', \implode("\n", \array_keys($this->Indexes)), 0);
+                $this->saveIndexes();
             }
             $this->WorkingData->quit();
             return;
@@ -275,6 +285,84 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     }
 
     /**
+     * Get the key used to store the shared index for Memcached.
+     *
+     * @return string The key.
+     */
+    private function indexesKey(): string
+    {
+        $Key = $this->Prefix . '__Indexes';
+        $this->enforceKeyLimit($Key);
+        return $Key;
+    }
+
+    /**
+     * Add a name to the Memcached index.
+     *
+     * @param string $Index The name of the cache entry.
+     * @return void
+     */
+    private function indexAdd(string $Index): void
+    {
+        unset($this->IndexesRemoved[$Index]);
+        $this->IndexesAdded[$Index] = true;
+        if (!isset($this->Indexes[$Index])) {
+            $this->Indexes[$Index] = true;
+        }
+        $this->ModifiedIndexes = true;
+    }
+
+    /**
+     * Remove a name from the Memcached index.
+     *
+     * @param string $Index The name of the cache entry.
+     * @return void
+     */
+    private function indexRemove(string $Index): void
+    {
+        unset($this->IndexesAdded[$Index]);
+        $this->IndexesRemoved[$Index] = true;
+        unset($this->Indexes[$Index]);
+        $this->ModifiedIndexes = true;
+    }
+
+    /**
+     * Save the Memcached index. Because other instances may have changed the
+     * shared index since this instance read it, only this instance's own
+     * additions and removals are applied to whatever is currently stored
+     * (using compare-and-swap, so that concurrent writers aren't overwritten).
+     *
+     * @return bool True on success; False on failure.
+     */
+    private function saveIndexes(): bool
+    {
+        $Key = $this->indexesKey();
+        for ($Attempt = 0; $Attempt < 5; $Attempt++) {
+            $Current = $this->WorkingData->get($Key, null, \Memcached::GET_EXTENDED);
+            $Names = [];
+            if (\is_array($Current) && isset($Current['value']) && \is_string($Current['value']) && $Current['value'] !== '') {
+                $Names = \array_fill_keys(\explode("\n", $Current['value']), true);
+            }
+            $Names = \array_diff_key($Names + $this->IndexesAdded, $this->IndexesRemoved);
+            $Data = \implode("\n", \array_keys($Names));
+            if (!\is_array($Current) || !isset($Current['cas'])) {
+                if ($this->WorkingData->add($Key, $Data, 0)) {
+                    break;
+                }
+            } elseif ($this->WorkingData->cas($Current['cas'], $Key, $Data, 0)) {
+                break;
+            }
+        }
+        if ($Attempt >= 5) {
+            return false;
+        }
+        $this->Indexes = $Names;
+        $this->IndexesAdded = $this->IndexesRemoved = [];
+        $this->ModifiedIndexes = false;
+        return true;
+    }
+
+    /**
      * Should be called after constructing the object, after defining any
      * configurables, but before trying to set or get any cache items.
      *
@@ -291,8 +379,8 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 $this->WorkingData = new \Memcached();
                 if ($this->WorkingData->addServer($this->MemcachedHost, $this->MemcachedPort)) {
                     $this->Using = 'Memcached';
-                    $Indexes = $this->getEntry('__Indexes');
-                    if (\is_string($Indexes)) {
+                    $Indexes = $this->WorkingData->get($this->indexesKey());
+                    if (\is_string($Indexes) && $Indexes !== '') {
                         $this->Indexes = \array_fill_keys(\explode("\n", $Indexes), true);
                     }
                     return true;
@@ -439,12 +527,10 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             $Out = $this->WorkingData->get($Entry);
             if ($Out === false) {
                 if (isset($this->Indexes[$Index])) {
-                    unset($this->Indexes[$Index]);
-                    $this->ModifiedIndexes = true;
+                    $this->indexRemove($Index);
                 }
             } elseif (!isset($this->Indexes[$Index])) {
-                $this->Indexes[$Index] = true;
-                $this->ModifiedIndexes = true;
+                $this->indexAdd($Index);
             }
             return $this->unserializeEntry($Out);
         }
@@ -508,10 +594,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 $TTL += \time();
             }
             if ($this->WorkingData->set($Key, $Value, $TTL)) {
-                if (!isset($this->Indexes[$Index])) {
-                    $this->Indexes[$Index] = true;
-                    $this->ModifiedIndexes = true;
-                }
+                $this->indexAdd($Index);
                 return $this->Modified = true;
             }
             return false;
@@ -613,10 +696,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             foreach ($Working as $TTL => $Values) {
                 if ($this->WorkingData->setMulti($Values, $TTL)) {
                     foreach ($Names[$TTL] as $Index) {
-                        if (!isset($this->Indexes[$Index])) {
-                            $this->Indexes[$Index] = true;
-                            $this->ModifiedIndexes = true;
-                        }
+                        $this->indexAdd($Index);
                     }
                     $Success = $this->Modified = true;
                 }
@@ -737,11 +817,11 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         }
         if ($this->Using === 'Memcached') {
             if ($this->WorkingData->delete($Entry)) {
-                if (isset($this->Indexes[$Index])) {
-                    unset($this->Indexes[$Index]);
-                    $this->ModifiedIndexes = true;
-                }
+                $this->indexRemove($Index);
                 return $this->Modified = true;
+            }
+            if ($this->WorkingData->getResultCode() === \Memcached::RES_NOTFOUND) {
+                $this->indexRemove($Index);
             }
             return false;
         }
@@ -795,8 +875,8 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 $Key = $this->Prefix . $Index;
                 $this->enforceKeyLimit($Key);
                 if ($this->WorkingData->delete($Key) && isset($this->Indexes[$Index])) {
-                    unset($this->Indexes[$Index]);
-                    $Success = $this->ModifiedIndexes = true;
+                    $this->indexRemove($Index);
+                    $Success = true;
                 }
             }
             return $Success;
@@ -847,6 +927,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
      */
     public function incEntry(string $Key, int $Value = 1, int $TTL = 0): bool
     {
+        $Index = $Key;
         if ($this->Using !== 'PDO') {
             $Key = $this->Prefix . $Key;
             $this->enforceKeyLimit($Key);
@@ -856,10 +937,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             $Try = apcu_inc($Key, $Value, $Success, $TTL);
             $Success = $Try !== false;
         } elseif ($this->Using === 'Memcached') {
-            if ($TTL >= 2592000) {
-                $TTL += \time();
-            }
-            $Success = $this->WorkingData->increment($Key, $Value, 1, $TTL);
+            $Success = $this->memcachedCounter($Key, $Value, $TTL, true);
         } elseif ($this->Using === 'Redis') {
             $Success = $this->WorkingData->incrBy($Key, $Value);
             if ($Success !== false && $TTL > 0) {
@@ -902,7 +980,41 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         if ($Success === null || $Success === false) {
             return false;
         }
+        if ($this->Using === 'Memcached') {
+            $this->indexAdd($Index);
+        }
         return $this->Modified = true;
+    }
+
+    /**
+     * Increment or decrement a counter at Memcached. The initial value
+     * argument of increment and decrement only works with the binary protocol,
+     * so we add the entry ourselves when it doesn't exist. Memcached counters
+     * can't be negative, so a missing entry being decremented is set to zero.
+     *
+     * @param string $Key The key (already prefixed).
+     * @param int $Value The amount to increment or decrement by.
+     * @param int $TTL The number of seconds that the cache entry should live.
+     * @param bool $Increment True to increment; False to decrement.
+     * @return bool|int The new value, or false on failure.
+     */
+    private function memcachedCounter(string $Key, int $Value, int $TTL, bool $Increment)
+    {
+        if ($TTL >= 2592000) {
+            $TTL += \time();
+        }
+        $Result = $Increment ? $this->WorkingData->increment($Key, $Value) : $this->WorkingData->decrement($Key, $Value);
+        if ($Result === false && $this->WorkingData->getResultCode() === \Memcached::RES_NOTFOUND) {
+            $Result = $Increment ? $Value : 0;
+            if (!$this->WorkingData->add($Key, $Result, $TTL)) {
+                return false;
+            }
+            return $Result;
+        }
+        if ($Result !== false && $TTL > 0) {
+            $this->WorkingData->touch($Key, $TTL);
+        }
+        return $Result;
     }
 
     /**
@@ -915,6 +1027,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
      */
     public function decEntry(string $Key, int $Value = 1, int $TTL = 0): bool
     {
+        $Index = $Key;
         if ($this->Using !== 'PDO') {
             $Key = $this->Prefix . $Key;
             $this->enforceKeyLimit($Key);
@@ -924,10 +1037,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             $Try = apcu_dec($Key, $Value, $Success, $TTL);
             $Success = $Try !== false;
         } elseif ($this->Using === 'Memcached') {
-            if ($TTL >= 2592000) {
-                $TTL += \time();
-            }
-            $Success = $this->WorkingData->decrement($Key, $Value, 1, $TTL);
+            $Success = $this->memcachedCounter($Key, $Value, $TTL, false);
         } elseif ($this->Using === 'Redis') {
             $Success = $this->WorkingData->decrBy($Key, $Value);
             if ($Success !== false && $TTL > 0) {
@@ -962,6 +1072,9 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         if ($Success === null || $Success === false) {
             return false;
         }
+        if ($this->Using === 'Memcached') {
+            $this->indexAdd($Index);
+        }
         return $this->Modified = true;
     }
 
@@ -977,7 +1090,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         }
         if ($this->Using === 'Memcached') {
             if ($this->WorkingData->flush()) {
-                $this->Indexes = [];
+                $this->Indexes = $this->IndexesAdded = $this->IndexesRemoved = [];
                 $this->ModifiedIndexes = false;
                 return $this->Modified = true;
             }
@@ -1013,8 +1126,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             foreach ($Indexes as $Index => $Unused) {
                 $Try = $this->getEntry($Index);
                 if ($Try === false) {
-                    unset($this->Indexes[$Index]);
-                    $this->ModifiedIndexes = true;
+                    $this->indexRemove((string)$Index);
                     continue;
                 }
                 $Output[$Index] = $Try;
@@ -1075,7 +1187,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             } else {
                 $PDO = $this->WorkingData->prepare(self::GET_ALL_QUERY_WPREFIX_DPIPE);
             }
-            if ($PDO !== false && ($this->Prefix === '' ? $PDO->execute() : $PDO->execute([':prefix' => $this->Prefix]))) {
+            if ($PDO !== false && ($this->Prefix === '' ? $PDO->execute() : $PDO->execute([':prefix' => \str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $this->Prefix)]))) {
                 $Data = $PDO->fetchAll();
                 if (!\is_array($Data)) {
                     return [];
@@ -1132,8 +1244,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 }
                 $Try = $this->getEntry($Index);
                 if ($Try === false) {
-                    unset($this->Indexes[$Index]);
-                    $this->ModifiedIndexes = true;
+                    $this->indexRemove((string)$Index);
                     continue;
                 }
                 $Set[$Index] = $Try;
@@ -1197,7 +1308,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             } else {
                 $PDO = $this->WorkingData->prepare(self::GET_ALL_QUERY_WPREFIX_DPIPE);
             }
-            if ($PDO !== false && ($this->Prefix === '' ? $PDO->execute() : $PDO->execute([':prefix' => $this->Prefix]))) {
+            if ($PDO !== false && ($this->Prefix === '' ? $PDO->execute() : $PDO->execute([':prefix' => \str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $this->Prefix)]))) {
                 $Data = $PDO->fetchAll();
                 if (!\is_array($Data)) {
                     return [];
@@ -1506,7 +1617,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             } else {
                 $PDO = $this->WorkingData->prepare(self::COUNT_ALL_QUERY_WPREFIX_DPIPE);
             }
-            if ($PDO !== false && ($this->Prefix === '' ? $PDO->execute() : $PDO->execute([':prefix' => $this->Prefix]))) {
+            if ($PDO !== false && ($this->Prefix === '' ? $PDO->execute() : $PDO->execute([':prefix' => \str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $this->Prefix)]))) {
                 $Data = $PDO->fetchAll();
                 return isset($Data[0][0]) && \is_int($Data[0][0]) ? $Data[0][0] : 0;
             }

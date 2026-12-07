@@ -41,7 +41,10 @@ found at:
   wrong logic; Fixed. Wrong parameter cited for is_object in stripObjects;
   Fixed. offsetExists was judging Memcached get success based on
   MEMCACHED_SUCCESS (the C enum) instead of RES_SUCCESS (the PHP constant);
-  Fixed.
+  Fixed. The index is now merged with cas on save, so two writers no longer
+  overwrite each other's entries. incEntry and decEntry now index their keys.
+  An empty-string index entry is no longer produced. The index is no longer
+  rewritten when nothing changed.
 
 === Version/Release 2.16.2 ===
 PATCH RELEASE.

@@ -1619,7 +1619,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             }
             if ($PDO !== false && ($this->Prefix === '' ? $PDO->execute() : $PDO->execute([':prefix' => \str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $this->Prefix)]))) {
                 $Data = $PDO->fetchAll();
-                return isset($Data[0][0]) && \is_int($Data[0][0]) ? $Data[0][0] : 0;
+                return isset($Data[0][0]) && \is_numeric($Data[0][0]) ? (int)$Data[0][0] : 0;
             }
             return 0;
         }

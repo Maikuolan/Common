@@ -44,7 +44,9 @@ found at:
   Fixed. The index is now merged with cas on save, so two writers no longer
   overwrite each other's entries. incEntry and decEntry now index their keys.
   An empty-string index entry is no longer produced. The index is no longer
-  rewritten when nothing changed.
+  rewritten when nothing changed. PDO row count returned only if it was an int,
+  but before PHP 8.1, pdo_sqlite returns count as a string, so on PHP 7.2–8.0
+  the count came back as 0; Fixed.
 
 - [2026.12.07]: Add tests for the cache handler.
 

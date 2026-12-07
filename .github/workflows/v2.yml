@@ -10,7 +10,6 @@ jobs:
    matrix:
     operating-system: [ubuntu-latest]
     php-versions: ['7.2', '7.3', '7.4', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6']
-   fail-fast: false
   name: PHP ${{ matrix.php-versions }} on ${{ matrix.operating-system }}
   services:
    redis:
@@ -49,7 +48,6 @@ jobs:
      COMMON_CACHE_TESTS_REDIS: 127.0.0.1:6379:15
      COMMON_CACHE_TESTS_MEMCACHED: 127.0.0.1:11211
      COMMON_CACHE_TESTS_REQUIRE: APCu,Memcached,PDO,Redis
-     COMMON_CACHE_TESTS_VERBOSE: 1
 
   - name: Lint
     run: |

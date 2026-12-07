@@ -20,6 +20,8 @@
  * This is for CI, so that a broken setup can't pass silently:
  *
  * COMMON_CACHE_TESTS_REQUIRE=APCu,Memcached,PDO,Redis
+ *
+ * Set COMMON_CACHE_TESTS_VERBOSE=1 to print every check as it passes.
  */
 
 /**
@@ -48,10 +50,16 @@ $CacheTestDir = \sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'common-cache-test-'
 /** Mechanisms which must be available (or else the tests fail). */
 $CacheTestRequired = \array_filter(\array_map('trim', \explode(',', \strtolower((string)\getenv('COMMON_CACHE_TESTS_REQUIRE')))));
 
+/** Set to print every passed check too (useful for locating a crash). */
+$CacheTestVerbose = (bool)\getenv('COMMON_CACHE_TESTS_VERBOSE');
+
 /** Reports a failed check, and stops. */
 $CacheTestName = '';
-$CacheTestCheck = function ($Condition, string $What) use (&$CacheTestName, &$ExitCode, $Case) {
+$CacheTestCheck = function ($Condition, string $What) use (&$CacheTestName, &$ExitCode, $Case, $CacheTestVerbose) {
     $ExitCode++;
+    if ($CacheTestVerbose) {
+        echo '  ' . ($Condition ? 'ok' : 'FAIL') . ': ' . $What . PHP_EOL;
+    }
     if (!$Condition) {
         echo 'Test failed: ' . $Case . ' [' . $CacheTestName . '] ' . $What . PHP_EOL;
         exit($ExitCode);

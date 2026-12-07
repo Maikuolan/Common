@@ -145,6 +145,7 @@ foreach ($CacheTestMechanisms as $CacheTestName => $CacheTestMechanism) {
         echo 'Skipped: ' . $Case . ' [' . $CacheTestName . '] isn\'t available.' . PHP_EOL;
         continue;
     }
+    echo 'Running: ' . $Case . ' [' . $CacheTestName . ']' . PHP_EOL;
     $Cache->clearCache();
     $Check(\count($Cache) === 0, 'A cleared cache should be empty.');
 
@@ -353,6 +354,7 @@ foreach ($CacheTestMechanisms as $CacheTestName => $CacheTestMechanism) {
         $Check(\array_keys($Cache->exposeWorkingDataArray()) === ['pfx_k'] && $Cache->getEntry('k') === 'v', 'Prefixing an array.');
     }
     $Cache = null;
+    echo 'Passed: ' . $Case . ' [' . $CacheTestName . ']' . PHP_EOL;
 }
 
 /** Things which don't depend on the mechanism. */

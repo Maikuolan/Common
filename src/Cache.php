@@ -212,10 +212,9 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
      *      Memcached enforces a 250 byte limit (see link). But, the query in
      *      checkTablesPDO() for creating new PDO tables already uses
      *      "VARCHAR(128)" for its keys column as a safe, reliable balance for
-     *      whatever possible database systems might be being utilised by PDO
-     *      at the systems where implemented, thus setting a 128 byte limit
-     *      here feels like a reasonable decision.
-     * @link https://github.com/memcached/memcached/blob/master/memcached.h#L56
+     *      whatever database systems might be being utilised by PDO at the
+     *      implementation, so setting a 128 byte limit here feels reasonable.
+     * @link https://github.com/memcached/memcached/blob/9169bcaacbb2a11859fe6a7fc3a370a1385bf9a2/memcached.h#L71
      */
     public const KEY_SIZE_LIMIT = 128;
 
@@ -650,7 +649,14 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                     continue;
                 }
                 foreach ($Values as $Key => $Value) {
-                    /** SET with EX replaces the deprecated SETEX. */
+                    /**
+                     * SET with EX replaces SETEX, which has been deprecated since Redis v2.6.12.
+                     * MSETEX would be a convenient alternative which wouldn't need the foreach,
+                     * but was introduced in Redis v8.4.0 and isn't available to older Redis
+                     * versions, some which may still be active at some implementations.
+                     * @link https://redis.io/docs/latest/commands/setex/
+                     * @link https://redis.io/docs/latest/commands/msetex/
+                     */
                     if ($this->WorkingData->set($Key, $Value, ['EX' => $TTL])) {
                         $Success = $this->Modified = true;
                     }

@@ -665,7 +665,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             \ksort($Working, \SORT_NUMERIC);
             foreach ($Working as $TTL => $Values) {
                 /** When given an array, APCu returns an array of the keys which failed (empty when none did). */
-                $Failed = apcu_store($Values, null, $TTL);
+                $Failed = \apcu_store($Values, null, $TTL);
                 if ($Failed === true || (\is_array($Failed) && \count($Failed) < \count($Values))) {
                     $Success = $this->Modified = true;
                 }
@@ -864,7 +864,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
              * versions of APCu (e.g., PHP 7.2). Cache info is used instead,
              * same as when getting entries by pattern.
              */
-            $Data = apcu_cache_info();
+            $Data = \apcu_cache_info();
             if (empty($Data['cache_list'])) {
                 return false;
             }
@@ -956,7 +956,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         }
         $Success = null;
         if ($this->Using === 'APCu') {
-            $Try = apcu_inc($Key, $Value, $Success, $TTL);
+            $Try = \apcu_inc($Key, $Value, $Success, $TTL);
             $Success = $Try !== false;
         } elseif ($this->Using === 'Memcached') {
             $Success = $this->memcachedCounter($Key, $Value, $TTL, true);
@@ -1056,7 +1056,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         }
         $Success = null;
         if ($this->Using === 'APCu') {
-            $Try = apcu_dec($Key, $Value, $Success, $TTL);
+            $Try = \apcu_dec($Key, $Value, $Success, $TTL);
             $Success = $Try !== false;
         } elseif ($this->Using === 'Memcached') {
             $Success = $this->memcachedCounter($Key, $Value, $TTL, false);
@@ -1108,7 +1108,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     public function clearCache(): bool
     {
         if ($this->Using === 'APCu') {
-            return $this->Modified = apcu_clear_cache();
+            return $this->Modified = \apcu_clear_cache();
         }
         if ($this->Using === 'Memcached') {
             if ($this->WorkingData->flush()) {
@@ -1157,7 +1157,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         }
         $PrefixLen = \strlen($this->Prefix);
         if ($this->Using === 'APCu') {
-            $Data = apcu_cache_info();
+            $Data = \apcu_cache_info();
             if (empty($Data['cache_list'])) {
                 return [];
             }
@@ -1280,7 +1280,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             $PrefixLen = \strlen($this->Prefix);
         }
         if ($this->Using === 'APCu') {
-            $Data = apcu_cache_info();
+            $Data = \apcu_cache_info();
             if (empty($Data['cache_list'])) {
                 return [];
             }
@@ -1612,7 +1612,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         $Output = 0;
         $PrefixLen = \strlen($this->Prefix);
         if ($this->Using === 'APCu') {
-            $Data = apcu_cache_info();
+            $Data = \apcu_cache_info();
             if (empty($Data['cache_list'])) {
                 return $Output;
             }

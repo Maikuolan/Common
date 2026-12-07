@@ -46,6 +46,8 @@ found at:
   An empty-string index entry is no longer produced. The index is no longer
   rewritten when nothing changed.
 
+- [2026.12.07]: Add tests for the cache handler.
+
 === Version/Release 2.16.2 ===
 PATCH RELEASE.
 

@@ -521,7 +521,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         $Entry = $this->Prefix . $Entry;
         $this->enforceKeyLimit($Entry);
         if ($this->Using === 'APCu') {
-            return $this->unserializeEntry(apcu_fetch($Entry));
+            return $this->unserializeEntry(\apcu_fetch($Entry));
         }
         if ($this->Using === 'Memcached') {
             $Out = $this->WorkingData->get($Entry);
@@ -584,7 +584,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         $this->enforceKeyLimit($Key);
         $Value = $this->serializeEntry($Value);
         if ($this->Using === 'APCu') {
-            if (apcu_store($Key, $Value, $TTL)) {
+            if (\apcu_store($Key, $Value, $TTL)) {
                 return $this->Modified = true;
             }
             return false;
@@ -812,7 +812,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         $Entry = $this->Prefix . $Entry;
         $this->enforceKeyLimit($Entry);
         if ($this->Using === 'APCu') {
-            if (apcu_delete($Entry)) {
+            if (\apcu_delete($Entry)) {
                 return $this->Modified = true;
             }
             return false;
@@ -858,14 +858,34 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     public function deleteAllEntriesWhere(string $Pattern): bool
     {
         if ($this->Using === 'APCu') {
-            if (\strlen($this->Prefix)) {
-                $Pattern = \preg_replace('~(?!\\\\)\^~', '^' . $this->Prefix, $Pattern);
+            /**
+             * Deliberately avoids APCUIterator (and passing one to apcu_delete),
+             * because that combination is known to segfault on some older
+             * versions of APCu (e.g., PHP 7.2). Cache info is used instead,
+             * same as when getting entries by pattern.
+             */
+            $Data = apcu_cache_info();
+            if (empty($Data['cache_list'])) {
+                return false;
             }
-            $Try = new \APCUIterator($Pattern);
-            if ($Try->getTotalCount() > 0 && apcu_delete($Try)) {
-                return $this->Modified = true;
+            $PrefixLen = \strlen($this->Prefix);
+            $Now = \time();
+            $Success = false;
+            foreach ($Data['cache_list'] as $Entry) {
+                if (
+                    empty($Entry['info']) ||
+                    !\is_string($Entry['info']) ||
+                    ($PrefixLen && \substr($Entry['info'], 0, $PrefixLen) !== $this->Prefix) ||
+                    (!empty($Entry['ttl']) && ($Entry['creation_time'] ?? 0) + $Entry['ttl'] < $Now) ||
+                    !\preg_match($Pattern, \substr($Entry['info'], $PrefixLen))
+                ) {
+                    continue;
+                }
+                if (\apcu_delete($Entry['info'])) {
+                    $Success = $this->Modified = true;
+                }
             }
-            return false;
+            return $Success;
         }
         if ($this->Using === 'Memcached') {
             $Indexes = $this->Indexes;

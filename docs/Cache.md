@@ -226,6 +226,8 @@ public function incEntry(string $Key, int $Value = 1, int $TTL = 0): bool;
 
 Decrements the numeric value of an existing cache entry, or creates it with the specified numeric value if the entry doesn't already exist, returning true on success, or false on failure. `$Key` is the name of the cache entry to decrement. `$Value` is the amount by which the value of the cache entry should be decremented. `$TTL` ("time to live") is the number of seconds that the cache entry should persist (after which, the cache entry should be deleted). Specify `0` to have the entry continue to live indefinitely.
 
+Note: Entries can go below zero (e.g., decrementing a missing entry by `1` creates it with the value `-1`), *except when using Memcached*. Memcached doesn't support negative counters: Decrementing below zero (including decrementing an entry that doesn't exist yet) results in `0`, not a negative number. If negative values matter to your implementation, don't rely on `decEntry` when using Memcached.
+
 ```PHP
 public function decEntry(string $Key, int $Value = 1, int $TTL = 0): bool;
 ```
@@ -364,4 +366,4 @@ Returns the number of cache entries attached to the current instance.
 ---
 
 
-Last Updated: 1 May 2026 (2026.05.01).
+Last Updated: 8 December 2026 (2026.12.08).

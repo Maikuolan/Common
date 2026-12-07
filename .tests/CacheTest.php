@@ -211,10 +211,13 @@ foreach ($CacheTestMechanisms as $CacheTestName => $CacheTestMechanism) {
     $Check((string)$Cache->getEntry('counter') === '4', 'Incrementing then decrementing.');
     $Check($Cache->incEntry('timed', 1, 100) === true && (string)$Cache->getEntry('timed') === '1', 'Incrementing with a TTL.');
     $Check($Cache->decEntry('down', 1) === true && isset($Cache['down']), 'Decrementing a missing counter should succeed.');
-    if ($CacheTestName !== 'Memcached') {
-        /** Memcached counters can't be negative. */
-        $Check((string)$Cache->getEntry('down') === '-1', 'Decrementing a missing counter.');
-    }
+    /** Memcached counters can't be negative (see the documentation for decEntry). */
+    $Negative = $CacheTestName === 'Memcached' ? '0' : '-1';
+    $Check((string)$Cache->getEntry('down') === $Negative, 'Decrementing a missing counter.');
+    $Cache->incEntry('floor', 2);
+    $Cache->decEntry('floor', 5);
+    $Check((string)$Cache->getEntry('floor') === ($CacheTestName === 'Memcached' ? '0' : '-3'), 'Decrementing below zero.');
+    $Cache->deleteEntry('floor');
     $Check(\in_array('counter', $Keys($Cache), true), 'Counters should be listed.');
     $Check(\count($Cache) === 7, 'Counters should be counted.');
 

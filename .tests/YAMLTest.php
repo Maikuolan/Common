@@ -678,3 +678,45 @@ if (!isset($Object->Data['Baz']) || $Object->Data['Baz'] !== PHP_INT_MAX) {
     echo 'Test failed: ' . $Case . ':L' . __LINE__ . '().' . PHP_EOL;
     exit($ExitCode);
 }
+
+/** Comments, quoted keys, sets, and block scalar indentation indicators. */
+$Cases = [
+    'Comment after a quoted value' => ["A: \"foo\" # comment\nB: 'bar' # comment\n", ['A' => 'foo', 'B' => 'bar']],
+    'Hash within double quotes' => ["A: \"foo # bar\"\n", ['A' => 'foo # bar']],
+    'Hash within single quotes' => ["A: 'it''s #1' # comment\n", ['A' => "it's #1"]],
+    'Hash within quotes after a tag' => ["A: !!str \"foo # bar\" # comment\n", ['A' => 'foo # bar']],
+    'Hash within a flow sequence' => ["A: [x, \"y # z\"] # comment\n", ['A' => ['x', 'y # z']]],
+    'Hash without preceding whitespace' => ["A: foo#bar # comment\n", ['A' => 'foo#bar']],
+    'Apostrophe within a plain scalar' => ["A: it's # comment\n", ['A' => "it's"]],
+    'Hash within a quoted key' => ["\"a#b\": c\n", ['a#b' => 'c']],
+    'Quoted key containing a colon and space' => ["\"a: b\": c\n'd: e': f\n", ['a: b' => 'c', 'd: e' => 'f']],
+    'Quoted key containing a colon and space with a nested mapping' => ["\"a: b\":\n  c: d\n", ['a: b' => ['c' => 'd']]],
+    'Quoted key and quoted value, each containing a colon and space' => ["\"a: b\": \"c: d\" # comment\n", ['a: b' => 'c: d']],
+    'Quoted key with whitespace before the colon' => ["\"k\" : v\n", ['k' => 'v']],
+    'Set from a block mapping' => ["A: !!set\n  a:\n  b:\n", ['A' => ['a' => null, 'b' => null]]],
+    'Set from explicit keys' => ["A: !!set\n  ? a\n  ? \"b c\"\n", ['A' => ['a' => null, 'b c' => null]]],
+    'Set from a flow mapping' => ["A: !!set {a, b}\n", ['A' => ['a' => null, 'b' => null]]],
+    'Set from a flow sequence' => ["A: !!set [a, b]\n", ['A' => ['a' => null, 'b' => null]]],
+    'Flow mapping with entries lacking values' => ["{a, b: c}\n", ['a' => null, 'b' => 'c']],
+    'Empty set' => ["A: !!set {}\n", ['A' => []]],
+    'Literal block with an indentation indicator' => ["A: |2\n    x\n  y\nB: z\n", ['A' => "  x\ny", 'B' => 'z']],
+    'Folded block with an indentation indicator' => ["A: >2\n    x\n  y\n", ['A' => '  x y']],
+    'Nested literal block with an indentation indicator' => ["A:\n  B: |2\n      deep\n    base\n  C: d\n", ['A' => ['B' => "  deep\nbase", 'C' => 'd']]],
+    'Literal block with chomping and an indentation indicator' => ["A: |-2\n    x\n  y\nB: |+2\n  z\n\nC: w\n", ['A' => "  x\ny", 'B' => "z\n", 'C' => 'w']],
+    'Literal block content is not a comment' => ["A: |\n  x # y\n  # z\nB: w\n", ['A' => "x # y\n# z", 'B' => 'w']],
+    'Folded block content is not a comment' => ["A: >\n  x # y\n  z\nB: w\n", ['A' => 'x # y z', 'B' => 'w']]
+];
+foreach ($Cases as $Name => $Try) {
+    $Object = new \Maikuolan\Common\YAML();
+    $Actual = [];
+    $ProcessResult = $Object->process($Try[0], $Actual);
+    $ExitCode++;
+    if ($ProcessResult !== true || $Actual !== $Try[1]) {
+        echo 'Test failed: ' . $Case . ':L' . __LINE__ . '() (' . $Name . ').' . PHP_EOL . 'Expected: ';
+        var_dump($Try[1]);
+        echo PHP_EOL . 'Actual: ';
+        var_dump($Actual);
+        echo PHP_EOL;
+        exit($ExitCode);
+    }
+}

@@ -48,7 +48,7 @@ found at:
   but before PHP 8.1, pdo_sqlite returns count as a string, so on PHP 7.2–8.0
   the count came back as 0; Fixed.
 
-- [2026.12.07]: Add tests for the cache handler. PDO count() and expiry:
+- [2026.12.07]: Added tests for the cache handler. PDO count() and expiry:
   count() could still count an entry that had expired while the same object was
   in use. clearExpiredPDO() ran only once per object, and even when getEntry()
   called it, that did nothing after the first run. It now runs at most once per
@@ -57,6 +57,14 @@ found at:
   still counted until something else removed it. It now checks which indexed
   keys still exist (getMulti, 100 at a time) and drops the missing ones from
   the index. Implemented sharding for Memcached indexes.
+
+- [2026.12.08; Bug-fixes]: A "#" now only starts a comment after whitespace or
+  at the start of a line, and never inside a quoted value or key. Quoted keys
+  can now contain colons (previously, a colon would split the key). !!set: A
+  mapping with null values used to coerce to an empty array; Its keys are now
+  the members. A flow mapping with entries that have no value used to be
+  rejected with an undefined-variable warning; Fixed. Chomping now accepts an
+  indentation digit (previously, an indentation digit would fail outright).
 
 === Version/Release 2.16.2 ===
 PATCH RELEASE.

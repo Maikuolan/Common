@@ -1,6 +1,6 @@
 <?php
 /**
- * YAML handler (last modified: 2026.12.04).
+ * YAML handler (last modified: 2026.12.08).
  *
  * This file is a part of the "common classes package", utilised by a number of
  * packages and projects, including CIDRAM and phpMussel.
@@ -159,6 +159,11 @@ class YAML extends CommonAbstract implements \Countable
      * @var string Whether to use chomping for the current multi-line block.
      */
     private $Chomp = '';
+
+    /**
+     * @var int Explicit indentation indicator of the current multi-line block (0 when there isn't one).
+     */
+    private $BlockIndent = 0;
 
     /**
      * @var array Used to determine which anchors have been reconstructed.
@@ -324,8 +329,17 @@ class YAML extends CommonAbstract implements \Countable
             /** @var int|false Start position of the next line. */
             $SoL = ($EoL === false) ? false : $EoL + 1;
 
-            /** Strip comments and whitespace. */
-            if (!($ThisLine = \preg_replace(['/(?<!\\\\)#.*$/', '/\s+$/'], '', $ThisLine))) {
+            /**
+             * Strip comments and whitespace. The content of multi-line blocks
+             * is left as is (apart from trailing whitespace).
+             */
+            if ($this->MultiLine || $this->MultiLineFolded) {
+                $RawTab = \strspn($ThisLine, " \t");
+                $InBlockContent = $RawTab > $Depth && $RawTab < \strlen($ThisLine);
+            } else {
+                $InBlockContent = false;
+            }
+            if (!($ThisLine = \rtrim($InBlockContent ? $ThisLine : $this->stripComment($ThisLine)))) {
                 /** Line preservation for multi-line and folded blocks. .*/
                 if (($this->MultiLine || $this->MultiLineFolded) && \strlen($SendTo)) {
                     $SendTo .= "\n";
@@ -383,11 +397,11 @@ class YAML extends CommonAbstract implements \Countable
                     if ($SendTo) {
                         if ($this->MultiLine) {
                             $SendTo .= "\n";
-                        } elseif (\substr($ThisLine, $TabLen, 1) !== ' ' && \substr($SendTo, -1) !== ' ') {
+                        } elseif (\substr($ThisLine, $this->BlockIndent > 0 ? $Depth + $this->BlockIndent : $TabLen, 1) !== ' ' && \substr($SendTo, -1) !== ' ') {
                             $SendTo .= ' ';
                         }
                     }
-                    $SendTo .= \substr($ThisLine, $TabLen);
+                    $SendTo .= \substr($ThisLine, $this->BlockIndent > 0 ? $Depth + $this->BlockIndent : $TabLen);
                 }
                 continue;
             }
@@ -858,6 +872,102 @@ class YAML extends CommonAbstract implements \Countable
     }
 
     /**
+     * Strips a comment from a line. A "#" only begins a comment when it
+     * follows whitespace (or begins the line), and not when it's inside of a
+     * quoted scalar or key.
+     * @link https://yaml.org/spec/1.2.2/#69-comments
+     *
+     * @param string $Line The line.
+     * @return string The line without any comment.
+     */
+    private function stripComment(string $Line): string
+    {
+        if (\strpos($Line, '#') === false) {
+            return $Line;
+        }
+        $Len = \strlen($Line);
+        $Quote = '';
+        for ($Pos = 0; $Pos < $Len; $Pos++) {
+            $Chr = $Line[$Pos];
+            if ($Quote === '"') {
+                if ($Chr === '\\') {
+                    $Pos++;
+                } elseif ($Chr === '"') {
+                    $Quote = '';
+                }
+                continue;
+            }
+            if ($Quote === "'") {
+                if ($Chr === "'") {
+                    if ($Pos + 1 < $Len && $Line[$Pos + 1] === "'") {
+                        $Pos++;
+                    } else {
+                        $Quote = '';
+                    }
+                }
+                continue;
+            }
+            if ($Chr === '"' || $Chr === "'") {
+                /** Whether this quote begins a quoted scalar (and isn't, e.g., an apostrophe in a plain scalar). */
+                $Before = \rtrim(\substr($Line, 0, $Pos));
+                $Prev = \substr($Before, -1);
+                $Spaced = \strlen($Before) < $Pos;
+                if (
+                    $Before === '' ||
+                    $Prev === '[' || $Prev === '{' || $Prev === ',' ||
+                    ($Spaced && ($Prev === ':' || $Prev === '-' || $Prev === '?')) ||
+                    ($Spaced && \preg_match('~(?:^|[ \t])[!&][^ \t]*$~', $Before))
+                ) {
+                    $Quote = $Chr;
+                }
+                continue;
+            }
+            if ($Chr === '#' && ($Pos === 0 || $Line[$Pos - 1] === ' ' || $Line[$Pos - 1] === "\t")) {
+                return \substr($Line, 0, $Pos);
+            }
+        }
+        return $Line;
+    }
+
+    /**
+     * Finds the colon ending a quoted key (e.g., `"foo: bar": baz`), which
+     * can't be found by looking for the first ": ", because the key itself may
+     * contain ": ".
+     *
+     * @param string $Line The line.
+     * @param int $Start Where the key begins.
+     * @return int|null The position of the colon; Null if the line doesn't begin with a quoted key.
+     */
+    private function quotedKeyEnd(string $Line, int $Start): ?int
+    {
+        $Quote = \substr($Line, $Start, 1);
+        if ($Quote !== '"' && $Quote !== "'") {
+            return null;
+        }
+        $Len = \strlen($Line);
+        for ($Pos = $Start + 1; $Pos < $Len; $Pos++) {
+            $Chr = $Line[$Pos];
+            if ($Quote === '"' && $Chr === '\\') {
+                $Pos++;
+            } elseif ($Chr === $Quote) {
+                if ($Quote === "'" && $Pos + 1 < $Len && $Line[$Pos + 1] === "'") {
+                    $Pos++;
+                    continue;
+                }
+                $Pos++;
+                while ($Pos < $Len && ($Line[$Pos] === ' ' || $Line[$Pos] === "\t")) {
+                    $Pos++;
+                }
+                if ($Pos < $Len && $Line[$Pos] === ':' && ($Pos + 1 === $Len || $Line[$Pos + 1] === ' ' || $Line[$Pos + 1] === "\t")) {
+                    return $Pos;
+                }
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Process a single line of YAML input.
      *
      * @param string $ThisLine The line to be processed.
@@ -873,6 +983,9 @@ class YAML extends CommonAbstract implements \Countable
         $this->LastResolvedTag = '';
 
         $this->IsBlockSeqChild = false;
+
+        /** A quoted key may itself contain ": ". */
+        $QuotedKeyEnd = $this->quotedKeyEnd($ThisLine, $ThisTab);
 
         /** Detach anchors belonging to nodes which begin on later lines. */
         $this->LastAnchor = '';
@@ -893,7 +1006,7 @@ class YAML extends CommonAbstract implements \Countable
             $Key = '...';
             $Value = null;
             $Arr[$Key] = $Value;
-        } elseif ((\substr($ThisLine, -1) === ':' || \substr($ThisLine, -1) === '(') && \strpos($ThisLine, ': ') === false) {
+        } elseif ((\substr($ThisLine, -1) === ':' || \substr($ThisLine, -1) === '(') && ($QuotedKeyEnd === null ? \strpos($ThisLine, ': ') === false : $QuotedKeyEnd === \strlen($ThisLine) - 1)) {
             $Key = \substr($ThisLine, $ThisTab, -1);
             $this->normaliseValue($Key, true);
             if (!isset($Arr[$Key])) {
@@ -929,7 +1042,7 @@ class YAML extends CommonAbstract implements \Countable
             $Arr[] = $Value;
             $Key = $this->arrayKeyLast($Arr);
             $this->IsBlockSeqChild = true;
-        } elseif (($DelPos = \strpos($ThisLine, ': ')) !== false) {
+        } elseif (($DelPos = ($QuotedKeyEnd ?? \strpos($ThisLine, ': '))) !== false) {
             $Key = \substr($ThisLine, $ThisTab, $DelPos - $ThisTab);
             $InlineEntity = false;
             if (\substr($Key, 0, 1) === '[' && \substr($Key, -1) === ']') {
@@ -990,22 +1103,16 @@ class YAML extends CommonAbstract implements \Countable
         }
 
         /**
-         * Chomping.
+         * Chomping and indentation indicators.
          * @link https://yaml.org/spec/1.2.2/#8112-block-chomping-indicator
+         * @link https://yaml.org/spec/1.2.2/#8111-block-indentation-indicator
          */
-        if (\is_string($Value) && \strlen($Value) === 2) {
-            $Chomp = \substr($Value, -1);
-            if ($Chomp === '-') {
-                $this->Chomp = '-';
-                $Value = \substr($Value, 0, 1);
-            } elseif ($Chomp === '+') {
-                $this->Chomp = '+';
-                $Value = \substr($Value, 0, 1);
-            } else {
-                $this->Chomp = '';
-            }
-        } else {
-            $this->Chomp = '';
+        $this->Chomp = '';
+        $this->BlockIndent = 0;
+        if (\is_string($Value) && \preg_match('~^([|>])(?:([1-9])([+-])?|([+-])([1-9])?)$~', $Value, $Header)) {
+            $this->BlockIndent = (int)(($Header[2] ?? '') !== '' ? $Header[2] : ($Header[5] ?? 0));
+            $this->Chomp = ($Header[3] ?? '') !== '' ? $Header[3] : ($Header[4] ?? '');
+            $Value = $Header[1];
         }
 
         $this->MultiLine = ($Value === '|');
@@ -1418,7 +1525,13 @@ class YAML extends CommonAbstract implements \Countable
                     return [$Value => null];
                 }
                 $Arr = [];
-                foreach ($Value as $ThisValue) {
+                $IsList = \array_keys($Value) === \range(0, \count($Value) - 1);
+                foreach ($Value as $ThisKey => $ThisValue) {
+                    if ($ThisValue === null && !$IsList) {
+                        /** The members of a mapping with null values (e.g., "? a", "a:", or "{a, b}") are its keys. */
+                        $Arr[$ThisKey] = null;
+                        continue;
+                    }
                     if (!\is_scalar($ThisValue)) {
                         continue;
                     }
@@ -1658,6 +1771,7 @@ class YAML extends CommonAbstract implements \Countable
 
         /** Flow mappings. */
         if ($Brace === '{') {
+            $Key = '';
             $Split = $this->splitFlow(\substr($In, 1, -1));
             $Segment = '';
             $SequenceDepth = 0;
@@ -1687,8 +1801,10 @@ class YAML extends CommonAbstract implements \Countable
                             }
                         }
 
-                        /** Fail immediately if the mapping entry isn't valid. */
-                        return false;
+                        /** An entry without a value (e.g., in "{a, b}") has a null value. */
+                        $Key = \trim($Try);
+                        $Arr[$Key] = null;
+                        continue;
                     }
                     $Key = \trim(\substr($Try, 0, $CPos));
 
@@ -1719,7 +1835,9 @@ class YAML extends CommonAbstract implements \Countable
             $NewArr = [];
             foreach ($Arr as $Key => $Value) {
                 $this->normaliseValue($Key, true);
-                $this->normaliseValue($Value);
+                if ($Value !== null) {
+                    $this->normaliseValue($Value);
+                }
                 $NewArr[$Key] = $Value;
             }
             if (isset($NewArr['<<']) && \is_array($NewArr['<<'])) {

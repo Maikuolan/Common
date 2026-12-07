@@ -31,6 +31,18 @@ found at:
   flow mappings, and some compact mappings within sequences now parse
   correctly. Anchor names may now contain "_", "-", and ".".
 
+- [2026.12.07]: Improved file-locking at the cache handler for when connecting
+  with flatfile caching. Swapped msetex for a loop of set with EX for better
+  backwards compatibility with older Redis versions. Better expirations for
+  Redis entries. Various other general improvements to the cache handler.
+
+- [2026.12.07; Bug-fixes]: Memcached getEntry/setEntry calls weren't properly
+  accounting for prefix; Fixed. The decEntry code for flatfile caching used the
+  wrong logic; Fixed. Wrong parameter cited for is_object in stripObjects;
+  Fixed. offsetExists was judging Memcached get success based on
+  MEMCACHED_SUCCESS (the C enum) instead of RES_SUCCESS (the PHP constant);
+  Fixed.
+
 === Version/Release 2.16.2 ===
 PATCH RELEASE.
 

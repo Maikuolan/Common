@@ -1,6 +1,6 @@
 <?php
 /**
- * A simple, unified cache handler (last modified: 2026.11.29).
+ * A simple, unified cache handler (last modified: 2026.12.07).
  *
  * This file is a part of the "common classes package", utilised by a number of
  * packages and projects, including CIDRAM and phpMussel.
@@ -257,25 +257,18 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             $this->Modified = true;
         }
         if ($this->FFDefault && $this->Modified && $this->Using === 'FF') {
-            $Handle = false;
-            $Start = \time();
-            while (true) {
-                $Handle = \fopen($this->FFDefault, 'wb');
-                if ($Handle !== false || (\time() - $Start) > self::FLOCK_TIMEOUT) {
-                    break;
-                }
-            }
+            $Handle = \fopen($this->FFDefault, 'cb');
             if ($Handle === false) {
                 return;
             }
-            $Locked = false;
-            while (true) {
-                if ($Locked = \flock($Handle, \LOCK_EX | \LOCK_NB) || (\time() - $Start) > self::FLOCK_TIMEOUT) {
-                    break;
-                }
+            $Start = \time();
+            while (!($Locked = \flock($Handle, \LOCK_EX | \LOCK_NB)) && (\time() - $Start) <= self::FLOCK_TIMEOUT) {
+                \usleep(10000);
             }
             if ($Locked) {
+                \ftruncate($Handle, 0);
                 \fwrite($Handle, \serialize($this->WorkingData));
+                \fflush($Handle);
                 \flock($Handle, \LOCK_UN);
             }
             \fclose($Handle);
@@ -615,13 +608,16 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 $this->enforceKeyLimit($Key);
                 $Value = $this->serializeEntry($Value);
                 $Working[$TTL][$Key] = $Value;
+                $Names[$TTL][] = $Index;
             }
             \ksort($Working, \SORT_NUMERIC);
             foreach ($Working as $TTL => $Values) {
                 if ($this->WorkingData->setMulti($Values, $TTL)) {
-                    if (!isset($this->Indexes[$Index])) {
-                        $this->Indexes[$Index] = true;
-                        $this->ModifiedIndexes = true;
+                    foreach ($Names[$TTL] as $Index) {
+                        if (!isset($this->Indexes[$Index])) {
+                            $this->Indexes[$Index] = true;
+                            $this->ModifiedIndexes = true;
+                        }
                     }
                     $Success = $this->Modified = true;
                 }
@@ -653,8 +649,11 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                     }
                     continue;
                 }
-                if ($this->WorkingData->msetex($Values, $TTL)) {
-                    $Success = $this->Modified = true;
+                foreach ($Values as $Key => $Value) {
+                    /** SET with EX replaces the deprecated SETEX. */
+                    if ($this->WorkingData->set($Key, $Value, ['EX' => $TTL])) {
+                        $Success = $this->Modified = true;
+                    }
                 }
             }
             return $Success;
@@ -787,7 +786,9 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 if (!\preg_match($Pattern, $Index)) {
                     continue;
                 }
-                if ($this->WorkingData->delete($Index) && isset($this->Indexes[$Index])) {
+                $Key = $this->Prefix . $Index;
+                $this->enforceKeyLimit($Key);
+                if ($this->WorkingData->delete($Key) && isset($this->Indexes[$Index])) {
                     unset($this->Indexes[$Index]);
                     $Success = $this->ModifiedIndexes = true;
                 }
@@ -855,6 +856,9 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             $Success = $this->WorkingData->increment($Key, $Value, 1, $TTL);
         } elseif ($this->Using === 'Redis') {
             $Success = $this->WorkingData->incrBy($Key, $Value);
+            if ($Success !== false && $TTL > 0) {
+                $this->WorkingData->expire($Key, $TTL);
+            }
         } elseif ($this->Using === 'PDO') {
             if ($TTL > 0) {
                 $TTL += \time();
@@ -920,14 +924,15 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
             $Success = $this->WorkingData->decrement($Key, $Value, 1, $TTL);
         } elseif ($this->Using === 'Redis') {
             $Success = $this->WorkingData->decrBy($Key, $Value);
+            if ($Success !== false && $TTL > 0) {
+                $this->WorkingData->expire($Key, $TTL);
+            }
         } elseif ($this->Using === 'PDO') {
             if ($TTL > 0) {
                 $TTL += \time();
             }
             $Previous = $this->getEntry($Key);
-            if (\is_numeric($Previous)) {
-                $Value -= $Previous;
-            }
+            $Value = (\is_numeric($Previous) ? $Previous : 0) - $Value;
             $Key = $this->Prefix . $Key;
             $this->enforceKeyLimit($Key);
             $PDO = $this->WorkingData->prepare(self::SET_QUERY);
@@ -935,17 +940,11 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 $Success = ($PDO->rowCount() > 0);
             }
         } elseif (\is_array($this->WorkingData)) {
-            if (isset($this->WorkingData[$Key])) {
-                if (
-                    \is_array($this->WorkingData[$Key]) &&
-                    isset($this->WorkingData[$Key]['Data']) &&
-                    \is_numeric($this->WorkingData[$Key]['Data'])
-                ) {
-                    $Value -= $this->WorkingData[$Key]['Data'];
-                } elseif (\is_numeric($this->WorkingData[$Key])) {
-                    $Value -= $this->WorkingData[$Key];
-                }
+            $Current = $this->WorkingData[$Key] ?? 0;
+            if (\is_array($Current)) {
+                $Current = $Current['Data'] ?? 0;
             }
+            $Value = (\is_numeric($Current) ? $Current : 0) - $Value;
             if ($TTL > 0) {
                 $TTL += \time();
                 $this->WorkingData[$Key] = ['Data' => $Value, 'Time' => $TTL];
@@ -1347,7 +1346,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         }
         $Output = [];
         foreach ($Data as $Key => $Value) {
-            if (\is_object($Element)) {
+            if (\is_object($Value)) {
                 continue;
             }
             $Output[$Key] = $this->stripObjects($Value);
@@ -1391,7 +1390,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
         }
         if ($this->Using === 'Memcached') {
             $NotUsed = $this->WorkingData->get($Entry);
-            return $this->WorkingData->getResultCode() === Memcached::MEMCACHED_SUCCESS;
+            return $this->WorkingData->getResultCode() === \Memcached::RES_SUCCESS;
         }
         if ($this->Using === 'Redis') {
             return $this->WorkingData->exists($Entry);
@@ -1471,7 +1470,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 return $Output;
             }
             foreach ($Data['cache_list'] as $Entry) {
-                if (!empty($Entry['info']) && \is_string($Entry['info']) && $PrefixLen !== 0 && \substr($Entry['info'], 0, $PrefixLen) === $this->Prefix) {
+                if (!empty($Entry['info']) && \is_string($Entry['info']) && ($PrefixLen === 0 || \substr($Entry['info'], 0, $PrefixLen) === $this->Prefix)) {
                     $Output++;
                 }
             }
@@ -1484,7 +1483,7 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
                 $Keys = $this->WorkingData->keys($this->Prefix . '*') ?: [];
             }
             foreach ($Keys as $Key) {
-                if (\strlen($Key) <= self::KEY_SIZE_LIMIT && $PrefixLen !== 0 && \substr($Key, 0, $PrefixLen) === $this->Prefix) {
+                if (\strlen($Key) <= self::KEY_SIZE_LIMIT && ($PrefixLen === 0 || \substr($Key, 0, $PrefixLen) === $this->Prefix)) {
                     $Output++;
                 }
             }

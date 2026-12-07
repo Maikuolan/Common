@@ -142,9 +142,9 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     private $IndexesRemoved = [];
 
     /**
-     * @var bool Whether an attempt has already been made to clear expired PDO entries.
+     * @var int When expired PDO entries were last cleared (a Unix timestamp), to avoid clearing more than once per second.
      */
-    private $PDOAlreadyCleared = false;
+    private $PDOLastCleared = 0;
 
     /**
      * @var string Prepared set query for PDO.
@@ -1429,12 +1429,13 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
      */
     public function clearExpiredPDO(): bool
     {
-        if ($this->Using !== 'PDO' || $this->PDOAlreadyCleared) {
+        $Now = \time();
+        if ($this->Using !== 'PDO' || $this->PDOLastCleared === $Now) {
             return false;
         }
-        $this->PDOAlreadyCleared = true;
+        $this->PDOLastCleared = $Now;
         $PDO = $this->WorkingData->prepare(self::CLEAR_EXPIRED_QUERY);
-        if ($PDO !== false && $PDO->execute([':time' => \time()])) {
+        if ($PDO !== false && $PDO->execute([':time' => $Now])) {
             if ($PDO->rowCount() > 0) {
                 return $this->Modified = true;
             }
@@ -1607,7 +1608,26 @@ class Cache extends CommonAbstract implements \ArrayAccess, \Countable
     public function count(): int
     {
         if ($this->Using === 'Memcached') {
-            return \count($this->Indexes);
+            /** The index can't know about expiry, so check which indexed entries still exist. */
+            $Output = 0;
+            foreach (\array_chunk(\array_keys($this->Indexes), 100) as $Chunk) {
+                $Map = [];
+                foreach ($Chunk as $Index) {
+                    $Key = $this->Prefix . $Index;
+                    $this->enforceKeyLimit($Key);
+                    $Map[$Key] = (string)$Index;
+                }
+                $Found = $this->WorkingData->getMulti(\array_keys($Map));
+                $Found = \is_array($Found) ? $Found : [];
+                foreach ($Map as $Key => $Index) {
+                    if (\array_key_exists($Key, $Found)) {
+                        $Output++;
+                    } else {
+                        $this->indexRemove($Index);
+                    }
+                }
+            }
+            return $Output;
         }
         $Output = 0;
         $PrefixLen = \strlen($this->Prefix);

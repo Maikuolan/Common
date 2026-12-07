@@ -263,6 +263,14 @@ foreach ($CacheTestMechanisms as $CacheTestName => $CacheTestMechanism) {
     }
     $Cache->clearCache();
 
+    /** Expiry noticed by an object which is already in use (not just by a new one). */
+    $Cache->setEntry('stays', 'x', 0);
+    $Cache->setEntry('briefly', 'y', 1);
+    $Check(\count($Cache) === 2 && $Keys($Cache) === ['briefly', 'stays'], 'Entries before expiring.');
+    \sleep(2);
+    $Check(\count($Cache) === 1 && $Keys($Cache) === ['stays'] && $Cache->getEntry('briefly') === false, 'An object in use should notice expiry.');
+    $Cache->clearCache();
+
     /** Persistence (entries outlive the object). */
     if ($Persistent) {
         $Cache->setEntry('one', '1', 0);

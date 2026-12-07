@@ -48,7 +48,15 @@ found at:
   but before PHP 8.1, pdo_sqlite returns count as a string, so on PHP 7.2–8.0
   the count came back as 0; Fixed.
 
-- [2026.12.07]: Add tests for the cache handler.
+- [2026.12.07]: Add tests for the cache handler. PDO count() and expiry:
+  count() could still count an entry that had expired while the same object was
+  in use. clearExpiredPDO() ran only once per object, and even when getEntry()
+  called it, that did nothing after the first run. It now runs at most once per
+  second, so an object that stays in use notices expiry. Memcached count(): It
+  counted the index, which can't know about expiry, so an expired entry was
+  still counted until something else removed it. It now checks which indexed
+  keys still exist (getMulti, 100 at a time) and drops the missing ones from
+  the index.
 
 === Version/Release 2.16.2 ===
 PATCH RELEASE.

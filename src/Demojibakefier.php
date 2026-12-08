@@ -130,6 +130,10 @@ class Demojibakefier extends CommonAbstract
             'GB2312',
             'BIG5',
             'SHIFT-JIS',
+            'ISO-2022-JP',
+            'EUC-JP',
+            'EUC-KR',
+            'CP949',
             'JOHAB',
             'UCS-2',
             'UTF-32BE',
@@ -279,6 +283,43 @@ class Demojibakefier extends CommonAbstract
                 $String
             );
         }
+        /**
+         * @link https://en.wikipedia.org/wiki/ISO/IEC_2022#ISO-2022-JP
+         * Seven-bit only. Escape sequences are used to switch between ASCII, JIS X 0201 Roman, and JIS X 0208.
+         */
+        if ($Encoding === 'ISO-2022-JP') {
+            return !\preg_match('~[\x00-\x08\x0B\x0C\x0E-\x1A\x1C-\x1F\x7F-\xFF]|\x1B(?!\([BJ]|\$[@B])~', $String);
+        }
+        /**
+         * @link https://en.wikipedia.org/wiki/Extended_Unix_Code#EUC-KR
+         * Violations: Stray high bytes, and runs of high bytes of odd length (not made up of two-byte characters).
+         */
+        if ($Encoding === 'EUC-KR') {
+            return !\preg_match(
+                '~[' . self::CTRL0 . '\x7F\x80-\xA0\xFF]|' .
+                '(?<![\xA1-\xFE])(?:[\xA1-\xFE]{2})*+[\xA1-\xFE](?![\xA1-\xFE])~',
+                $String
+            );
+        }
+        /**
+         * @link https://en.wikipedia.org/wiki/Unified_Hangul_Code
+         * Trail bytes can be ASCII letters, so characters have to be read from left to right.
+         */
+        if ($Encoding === 'CP949') {
+            return !\preg_match('~[' . self::CTRL0 . '\x7F]~', $String) &&
+                \preg_match('~^(?:[\x00-\x7F]|[\x81-\xFE][\x41-\x5A\x61-\x7A\x81-\xFE])*+$~D', $String) === 1;
+        }
+        /**
+         * @link https://en.wikipedia.org/wiki/Extended_Unix_Code#EUC-JP
+         * Code sets: ASCII, two bytes (JIS X 0208), SS2 + one byte (half-width katakana), SS3 + two bytes (JIS X 0212).
+         */
+        if ($Encoding === 'EUC-JP') {
+            return !\preg_match('~[' . self::CTRL0 . '\x7F]~', $String) &&
+                \preg_match(
+                    '~^(?:[\x00-\x7F]|[\xA1-\xFE]{2}|\x8E[\xA1-\xDF]|\x8F[\xA1-\xFE]{2})*+$~D',
+                    $String
+                ) === 1;
+        }
         if ($Encoding === 'JOHAB') {
             return !\preg_match('~[' . self::CTRL0 . '\x7F\xFF]|(?<![\x84-\xD3\xD8-\xDE\xE0-\xF9])[\xD4-\xD7\xDF\xFA-\xFE]~', $String);
         }
@@ -417,7 +458,7 @@ class Demojibakefier extends CommonAbstract
                     $Score += 1; // A letter.
                     break;
                 case 5:
-                    $Score += 2; // Hangul syllable (many possible; less likely to occur by chance).
+                    $Score += 3; // Hangul syllable (many possible; less likely to occur by chance).
                     break;
                 case 6:
                     $Score += 1; // Punctuation and symbols belonging with CJK text, and some others.
@@ -433,6 +474,12 @@ class Demojibakefier extends CommonAbstract
                     break;
                 case 10:
                     $Score -= 4; // Code point with a zero low byte (typical of UTF-16 read with the wrong endianness).
+                    break;
+                case 11:
+                    $Score -= 2; // Hangul jamo, or a syllable that's rare in real text.
+                    break;
+                case 12:
+                    $Score += 2; // Kana.
                     break;
             }
 
@@ -494,12 +541,17 @@ class Demojibakefier extends CommonAbstract
             $Kind = 2;
         } elseif (\preg_match('/^\p{Mn}$/u', $Char)) {
             $Kind = 3;
+        } elseif ($Script === 6 && ($Code === 0xE03 || $Code === 0xE05 || $Code >= 0xE4F)) {
+            $Kind = 9; // Thai digits, symbols, and obsolete letters (rarely used in real Thai text).
         } elseif ($Script === 7 && ($Code < 0x4E00 || $Code > 0x9FFF)) {
             $Kind = 7;
         } elseif ($Script === 9 && $Code >= 0xFF66 && $Code <= 0xFF9F) {
             $Kind = 8;
         } elseif ($Script === 10) {
-            $Kind = 5;
+            /** Common Hangul syllables (those in KS X 1001) versus jamo and syllables that are rare in real text. */
+            $Kind = $Code >= 0xAC00 && $Code <= 0xD7A3 && @\iconv('UTF-8', 'EUC-KR', $Char) !== false ? 5 : 11;
+        } elseif ($Script === 8 || $Script === 9) {
+            $Kind = 12; // Kana (a small set of characters, so less likely to occur by chance than Han characters).
         } elseif ($Script !== 0) {
             $Kind = 4;
         } elseif (\preg_match('/^[\x{3000}-\x{303F}\x{FF00}-\x{FF65}\x{2010}-\x{2027}€«»¿¡]$/u', $Char)) {
@@ -980,7 +1032,20 @@ class Demojibakefier extends CommonAbstract
         }
 
         /** Slightly favour more complex encodings over simper encodings, when both are valid and otherwise equally weighted. */
-        $ComplexArr = ['UTF-8', 'UTF-32BE', 'UTF-32LE', 'UTF-16BE', 'UTF-16LE', 'GB18030', 'SHIFT-JIS', 'JOHAB', 'BIG5'];
+        $ComplexArr = [
+            'UTF-8',
+            'UTF-32BE',
+            'UTF-32LE',
+            'UTF-16BE',
+            'UTF-16LE',
+            'GB18030',
+            'SHIFT-JIS',
+            'EUC-JP',
+            'EUC-KR',
+            'CP949',
+            'JOHAB',
+            'BIG5'
+        ];
         $SimpleDone = [];
         foreach ($ComplexArr as $Complex) {
             foreach ($this->supported() as $Simple) {
@@ -1028,11 +1093,14 @@ class Demojibakefier extends CommonAbstract
             isset($Arr['GB2312']) ||
             isset($Arr['BIG5']) ||
             isset($Arr['SHIFT-JIS']) ||
+            isset($Arr['EUC-JP']) ||
+            isset($Arr['EUC-KR']) ||
+            isset($Arr['CP949']) ||
             isset($Arr['JOHAB']) ||
             isset($Arr['UCS-4'])
         ) {
             foreach ($Arr as $Key => $Value) {
-                if (!\preg_match('~^(?:UTF|UCS|GB|BIG5|SHIFT-JIS|JOHAB)~', $Key)) {
+                if (!\preg_match('~^(?:UTF|UCS|GB|BIG5|SHIFT-JIS|EUC|CP949|JOHAB)~', $Key)) {
                     unset($Arr[$Key]);
                 }
             }

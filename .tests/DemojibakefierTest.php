@@ -101,6 +101,9 @@ $Required = [
     'CP1256' => ['أحب قراءة الكتب في المساء بعد العمل.'],
     'SHIFT-JIS' => ['昨日は友達と一緒に映画を見に行きました。', 'パスワードを入力してください。'],
     'BIG5' => ['昨天我和朋友一起去看了一場電影。'],
+    'EUC-KR' => ['어제는 친구와 함께 영화를 보러 갔습니다.', $TextKO],
+    'EUC-JP' => ['昨日は友達と一緒に映画を見に行きました。'],
+    'ISO-2022-JP' => ['昨日は友達と一緒に映画を見に行きました。', 'パスワードを入力してください。'],
     'GB18030' => [$TextZH],
     'UTF-16BE' => [$TextKO, 'The quick brown fox jumps over the lazy dog.'],
     'UTF-16LE' => [$TextKO, 'The quick brown fox jumps over the lazy dog.'],
@@ -112,6 +115,9 @@ $Broad = [
     'CP1250' => ['Nie mogę znaleźć klucza do mieszkania.', 'Nechci čekat, pojďme už domů.'],
     'ISO-8859-9' => ['Bugün hava çok güzel, parka gidelim mi?'],
     'CP874' => ['ผมชอบอ่านหนังสือตอนเย็นหลังเลิกงาน'],
+    'EUC-KR' => ['비밀번호를 입력해 주세요.', '감사합니다'],
+    'CP949' => ['어제는 친구와 함께 영화를 보러 갔습니다.', '서울은 대한민국의 수도입니다.'],
+    'EUC-JP' => ['パスワードを入力してください。'],
     'GB2312' => ['昨天我和朋友一起去看了一场电影。', '请输入您的密码。'],
 ];
 $Passed = $Total = 0;
@@ -140,6 +146,23 @@ $ExitCode++;
 if ($Total < 1 || $Passed / $Total < 0.5) {
     echo 'Test failed: ' . $Case . ':L' . __LINE__ . '() (' . $Passed . '/' . $Total . ').' . PHP_EOL;
     exit($ExitCode);
+}
+
+/** Conformity checks for the multibyte encodings that don't need a conversion to check. */
+$Conformity = [
+    ['EUC-KR', "\xB0\xA1", true], ['EUC-KR', "a\xB0\xA1b", true], ['EUC-KR', "\xB0", false],
+    ['EUC-KR', "\xB0\xA1\xB0", false], ['EUC-KR', "\x80", false],
+    ['CP949', "\x81\x41", true], ['CP949', "a\xB0\xA1b", true], ['CP949', "\x81", false], ['CP949', "\xFF", false],
+    ['EUC-JP', "\x8E\xB1", true], ['EUC-JP', "\x8F\xB0\xA1", true], ['EUC-JP', "\x8E", false],
+    ['EUC-JP', "\xA4", false],
+    ['ISO-2022-JP', "\x1B\$B\$\"\x1B(B", true], ['ISO-2022-JP', "\x1B[", false], ['ISO-2022-JP', "\xA4\xA2", false],
+];
+foreach ($Conformity as $Check) {
+    $ExitCode++;
+    if ($Scoring->checkConformity($Check[1], $Check[0]) !== $Check[2]) {
+        echo 'Test failed: ' . $Case . ':L' . __LINE__ . '() (' . $Check[0] . ' ' . bin2hex($Check[1]) . ').' . PHP_EOL;
+        exit($ExitCode);
+    }
 }
 
 /** Large input shouldn't confuse it (the part considered for scoring is limited). */

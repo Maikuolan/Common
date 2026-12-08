@@ -165,6 +165,10 @@ Character encoding types currently known and suported by the Demojibakefier:
 - GB2312
 - BIG5
 - SHIFT-JIS
+- ISO-2022-JP
+- EUC-JP
+- EUC-KR
+- CP949
 - JOHAB
 - UCS-2
 - UTF-32BE

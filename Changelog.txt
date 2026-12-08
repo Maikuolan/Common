@@ -70,6 +70,11 @@ found at:
   default; see the UseScoring property), which ranks candidate encodings by how
   plausible the decoded text looks, and distinguishes UTF-16BE from UTF-16LE.
 
+- [2026.12.08]: Added support for EUC-JP, EUC-KR, CP949 and ISO-2022-JP to the
+  Demojibakefier (conformity checks and candidate list; the scoring mode also
+  rates Hangul, kana, and Thai more carefully, which improves detection of the
+  new encodings and some existing ones).
+
 === Version/Release 2.16.2 ===
 PATCH RELEASE.
 

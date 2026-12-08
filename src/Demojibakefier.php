@@ -441,7 +441,7 @@ class Demojibakefier extends CommonAbstract
             if (!isset(self::$CharInfo[$Char])) {
                 self::$CharInfo[$Char] = $this->describeChar($Char, $Scripts);
             }
-            list($Script, $Kind, $Case, $High) = self::$CharInfo[$Char];
+            [$Script, $Kind, $Case, $High] = self::$CharInfo[$Char];
 
             /** Individual characters. */
             switch ($Kind) {

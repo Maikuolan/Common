@@ -11,6 +11,9 @@ found at:
 
 === In development ===
 
+=== Version/Release 2.16.3 ===
+PATCH RELEASE.
+
 - [2026.11.27]: Normalised casing for hex escapes.
 
 - [2026.12.04; Bug-fix]: Fixed/Reintroduced chr/ord support to the YAML handler
@@ -74,6 +77,9 @@ found at:
   Demojibakefier (conformity checks and candidate list; the scoring mode also
   rates Hangul, kana, and Thai more carefully, which improves detection of the
   new encodings and some existing ones).
+
+Caleb M (Maikuolan),
+December 8, 2026.
 
 === Version/Release 2.16.2 ===
 PATCH RELEASE.

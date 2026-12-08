@@ -67,8 +67,92 @@ if ($Reversed[1] !== $TextZH) {
 }
 
 /**
- * There are still a bunch of things that don't quite entirely work as intended
- * with the Demojibakefier class, but I can't test for those things until I fix
- * them properly anyway, hence why the tests here are quite small right now.
- * I'll update the tests later, after those oddities have been weeded out.
+ * Scoring mode (off by default). Firstly, confirm that it's off by default, and
+ * that switching it on doesn't break the mixed-encoding case above.
  */
+$ExitCode++;
+if ($Demojibakefier->UseScoring !== false) {
+    echo 'Test failed: ' . $Case . ':L' . __LINE__ . '().' . PHP_EOL;
+    exit($ExitCode);
+}
+$Scoring = new \Maikuolan\Common\Demojibakefier();
+$Scoring->UseScoring = true;
+$ExitCode++;
+$Reversed = explode("\n", $Scoring->guard($Sample), 2);
+if ($Reversed[0] !== $TextKO || $Reversed[1] !== $TextZH) {
+    echo 'Test failed: ' . $Case . ':L' . __LINE__ . '().' . PHP_EOL;
+    exit($ExitCode);
+}
+
+/**
+ * Samples of text in various languages, each converted to some other encoding
+ * and then back again by Demojibakefier (without telling it which encoding).
+ * Encodings that are mostly indistinguishable from each other for short
+ * strings (ISO-8859-1 and CP1252, CP1250 and ISO-8859-2, etc) can't always
+ * be told apart without more context, so those are only counted towards the
+ * accuracy floor below, whereas the first group must always succeed.
+ */
+$Required = [
+    'CP1251' => ['Вчера мы ходили в кино, а потом долго гуляли по набережной.', 'Курс доллара сегодня вырос.'],
+    'KOI8-R' => ['Вчера мы ходили в кино, а потом долго гуляли по набережной.'],
+    'CP866' => ['Вчера мы ходили в кино, а потом долго гуляли по набережной.'],
+    'ISO-8859-7' => ['Σήμερα ο καιρός είναι πολύ ωραίος για βόλτα.'],
+    'CP1255' => ['אני אוהב לקרוא ספרים בערב אחרי העבודה.'],
+    'CP1256' => ['أحب قراءة الكتب في المساء بعد العمل.'],
+    'SHIFT-JIS' => ['昨日は友達と一緒に映画を見に行きました。', 'パスワードを入力してください。'],
+    'BIG5' => ['昨天我和朋友一起去看了一場電影。'],
+    'GB18030' => [$TextZH],
+    'UTF-16BE' => [$TextKO, 'The quick brown fox jumps over the lazy dog.'],
+    'UTF-16LE' => [$TextKO, 'The quick brown fox jumps over the lazy dog.'],
+];
+$Broad = [
+    'ISO-8859-1' => ['Je voudrais réserver une chambre pour deux personnes, s\'il vous plaît.', 'Das Mädchen aß einen Apfel über der Brücke.', 'Mañana vamos a la playa con los niños.'],
+    'CP1252' => ['Je voudrais réserver une chambre pour deux personnes, s\'il vous plaît.', 'Il prezzo è di 15€ circa.'],
+    'ISO-8859-2' => ['Příliš dlouhý text není vždy snadné přečíst.', 'Szeretem a magyar ételeket és a jó bort.'],
+    'CP1250' => ['Nie mogę znaleźć klucza do mieszkania.', 'Nechci čekat, pojďme už domů.'],
+    'ISO-8859-9' => ['Bugün hava çok güzel, parka gidelim mi?'],
+    'CP874' => ['ผมชอบอ่านหนังสือตอนเย็นหลังเลิกงาน'],
+    'GB2312' => ['昨天我和朋友一起去看了一场电影。', '请输入您的密码。'],
+];
+$Passed = $Total = 0;
+foreach (['Required' => $Required, 'Broad' => $Broad] as $Group => $Samples) {
+    foreach ($Samples as $Encoding => $Texts) {
+        foreach ($Texts as $Text) {
+            $Data = iconv('UTF-8', $Encoding, $Text);
+            if ($Data === false) {
+                continue;
+            }
+            $Result = $Scoring->normalise($Data) === $Text;
+            if ($Group === 'Required') {
+                $ExitCode++;
+                if (!$Result) {
+                    echo 'Test failed: ' . $Case . ':L' . __LINE__ . '() (' . $Encoding . ': ' . $Text . ').' . PHP_EOL;
+                    exit($ExitCode);
+                }
+                continue;
+            }
+            $Total++;
+            $Passed += $Result ? 1 : 0;
+        }
+    }
+}
+$ExitCode++;
+if ($Total < 1 || $Passed / $Total < 0.5) {
+    echo 'Test failed: ' . $Case . ':L' . __LINE__ . '() (' . $Passed . '/' . $Total . ').' . PHP_EOL;
+    exit($ExitCode);
+}
+
+/** Large input shouldn't confuse it (the part considered for scoring is limited). */
+$ExitCode++;
+$Large = str_repeat('Вчера мы ходили в кино, а потом долго гуляли по набережной. ', 90);
+if ($Scoring->normalise(iconv('UTF-8', 'CP1251', $Large)) !== $Large) {
+    echo 'Test failed: ' . $Case . ':L' . __LINE__ . '().' . PHP_EOL;
+    exit($ExitCode);
+}
+
+/** Already-conformant strings, and empty strings, should be left alone. */
+$ExitCode++;
+if ($Scoring->normalise('') !== '' || $Scoring->normalise('Plain ASCII.') !== 'Plain ASCII.' || $Scoring->normalise($TextKO) !== $TextKO) {
+    echo 'Test failed: ' . $Case . ':L' . __LINE__ . '().' . PHP_EOL;
+    exit($ExitCode);
+}

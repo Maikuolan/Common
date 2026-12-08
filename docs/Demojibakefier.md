@@ -231,6 +231,38 @@ Calculates the shannon entropy of a string (the sole accepted parameter). This m
 public function shannonEntropy(string $String);
 ```
 
+#### UseScoring property.
+
+When `false` (default), the `normalise` method chooses between candidate encodings using the weighting heuristics (see the `weigh` method). When `true`, candidates are instead ranked by how plausible the decoded text looks (see the `scoreText` method), and, when the string contains delimiters (line breaks, etc), the result of normalising the parts separately is used if it looks sufficiently more plausible than the best whole-string candidate (which is how mixed-encoding strings are handled in this mode).
+
+```PHP
+public $UseScoring = false;
+```
+
+Scoring generally identifies the encoding of non-Latin text (Cyrillic, Greek, Hebrew, Arabic, Thai, Chinese, Japanese) and of UTF-16 correctly more often than the weighting heuristics do, including distinguishing between UTF-16BE and UTF-16LE. It's still guesswork, though: the class has no information about context or source, so very short strings, and strings in encodings that are largely identical to each other (ISO-8859-1, CP1252 and ISO-8859-15; CP1250 and ISO-8859-2; etc), can't always be told apart. It's also somewhat slower than the default (still only milliseconds for typical strings, because only the first `ScoringLimit` characters of each candidate are considered).
+
+```PHP
+$Demojibakefier = new \Maikuolan\Common\Demojibakefier();
+$Demojibakefier->UseScoring = true;
+echo $Demojibakefier->normalise(iconv('UTF-8', 'CP1251', 'Вчера мы ходили в кино.')); // Вчера мы ходили в кино.
+```
+
+#### ScoringLimit property.
+
+The maximum number of characters of each candidate to consider when scoring (`0` for no limit).
+
+```PHP
+public $ScoringLimit = 4096;
+```
+
+#### scoreText method.
+
+Rates how plausible a UTF-8 string looks as human-readable text (higher is more plausible), based on the scripts its characters belong to, whether they're frequently used letters, and whether scripts are mixed together in ways that aren't typical of real text. Scores are only meaningful when compared with the scores of other candidates for the same data.
+
+```PHP
+public function scoreText(string $Text): float
+```
+
 #### normalise method.
 
 Attempts to normalise a string (the sole accepted parameter), returning the string normalised, or the string verbatim when it can't be reliably, confidently returned normalised, when the string's byte sequence already conforms to the target character encoding, or when the string is empty.
@@ -301,4 +333,4 @@ public $Segments = 65536;
 ---
 
 
-Last Updated: 10 March 2026 (2026.03.10).
+Last Updated: 8 December 2026 (2026.12.08).

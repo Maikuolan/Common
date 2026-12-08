@@ -66,6 +66,10 @@ found at:
   rejected with an undefined-variable warning; Fixed. Chomping now accepts an
   indentation digit (previously, an indentation digit would fail outright).
 
+- [2026.12.08]: Added an optional scoring mode to the Demojibakefier (off by
+  default; see the UseScoring property), which ranks candidate encodings by how
+  plausible the decoded text looks, and distinguishes UTF-16BE from UTF-16LE.
+
 === Version/Release 2.16.2 ===
 PATCH RELEASE.
 

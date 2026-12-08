@@ -1,6 +1,6 @@
 <?php
 /**
- * Demojibakefier (last modified: 2026.12.04).
+ * Demojibakefier (last modified: 2026.12.08).
  *
  * Intended to normalise the character encoding of a given string to a
  * preferred character encoding when the given string's byte sequences don't
@@ -46,6 +46,32 @@ class Demojibakefier extends CommonAbstract
      * @var int Maximum number of segments allowed within a string to be normalised.
      */
     public $Segments = 65536;
+
+    /**
+     * @var bool When true, candidates are ranked by how plausible the resulting text looks (see "scoreText"), instead
+     *      of by the weighting heuristics. Off by default, because it behaves differently to earlier versions.
+     */
+    public $UseScoring = false;
+
+    /**
+     * @var int How many characters of a candidate are considered when scoring (to bound the cost with large strings).
+     */
+    public $ScoringLimit = 4096;
+
+    /**
+     * @var int Current depth of splitting (for when scoring).
+     */
+    private $SplitDepth = 0;
+
+    /**
+     * @var array Cache of what's known about individual characters (for when scoring).
+     */
+    private static $CharInfo = [];
+
+    /**
+     * @var array|null Set of frequently used letters of various languages (for when scoring).
+     */
+    private static $CommonLetters = null;
 
     /**
      * @var string Some early control characters (w/o tabs, CR, or LF).
@@ -335,6 +361,295 @@ class Demojibakefier extends CommonAbstract
     }
 
     /**
+     * Rates how plausible a string looks as human-readable text (higher is more plausible), by considering whether
+     * its characters belong to common scripts, whether they're letters that are used frequently by the languages
+     * which use those scripts, and whether scripts are mixed together in ways that aren't typical of real text.
+     * Intended for ranking candidate decodings of the same data against each other (a score is only meaningful
+     * when compared with the score of another candidate). Expects UTF-8.
+     * Not very reliable for very short strings, because there's less to go on.
+     *
+     * @param string $Text The text to rate (UTF-8).
+     * @return float The rating.
+     */
+    public function scoreText(string $Text): float
+    {
+        if (self::$CommonLetters === null) {
+            /** The most frequently used letters of some languages (approximately; used as a rough guide only). */
+            self::$CommonLetters = \array_flip(\preg_split(
+                '//u',
+                'оеаинтсрвлαοιετνσρκπיוהלאבמراليمنوتบานรอ่เั้กวี的一是不了在人有我他这中大来上国个到说们天今好気日本語いのにはたをんしですて這個來國們氣',
+                -1,
+                \PREG_SPLIT_NO_EMPTY
+            ));
+        }
+        $Scripts = ['Latin', 'Cyrillic', 'Greek', 'Hebrew', 'Arabic', 'Thai', 'Han', 'Hiragana', 'Katakana', 'Hangul'];
+        if ($this->ScoringLimit > 0 && \strlen($Text) > $this->ScoringLimit) {
+            $Text = \preg_match('/^.{' . $this->ScoringLimit . '}/su', $Text, $Prefix) ? $Prefix[0] : $Text;
+        }
+        if (!\preg_match_all('/./su', $Text, $Chars)) {
+            return $Text === '' ? 0.0 : -1.0E9;
+        }
+        if (\count(self::$CharInfo) > 8192) {
+            self::$CharInfo = [];
+        }
+        $Score = 0.0;
+        $PrevScript = 0;
+        $PrevCase = 0;
+        $PrevHigh = false;
+        foreach ($Chars[0] as $Char) {
+            if (!isset(self::$CharInfo[$Char])) {
+                self::$CharInfo[$Char] = $this->describeChar($Char, $Scripts);
+            }
+            list($Script, $Kind, $Case, $High) = self::$CharInfo[$Char];
+
+            /** Individual characters. */
+            switch ($Kind) {
+                case 1:
+                    $Score -= 8; // Control, private use, unassigned.
+                    break;
+                case 2:
+                    $Score += 3; // A frequently used letter.
+                    break;
+                case 3:
+                    $Score += 0.5; // Combining mark.
+                    break;
+                case 4:
+                    $Score += 1; // A letter.
+                    break;
+                case 5:
+                    $Score += 2; // Hangul syllable (many possible; less likely to occur by chance).
+                    break;
+                case 6:
+                    $Score += 1; // Punctuation and symbols belonging with CJK text, and some others.
+                    break;
+                case 7:
+                    $Score -= 1; // Rare CJK.
+                    break;
+                case 8:
+                    $Score -= 2; // Half-width katakana.
+                    break;
+                case 9:
+                    $Score -= 3; // Something else (probably not meant to be there).
+                    break;
+                case 10:
+                    $Score -= 4; // Code point with a zero low byte (typical of UTF-16 read with the wrong endianness).
+                    break;
+            }
+
+            /** Adjacent characters. */
+            if ($Script !== 0 && $PrevScript !== 0) {
+                $Cjk = $Script >= 7 && $Script <= 9 && $PrevScript >= 7 && $PrevScript <= 9;
+                if ($Script !== $PrevScript && !$Cjk) {
+                    $Score -= 4; // Scripts mixed within a word.
+                }
+                if ($PrevCase === 1 && $Case === 2) {
+                    $Score -= 4; // Lowercase followed by uppercase.
+                }
+                if ($Script === 1 && $High && $PrevHigh) {
+                    $Score -= 3; // Two accented Latin letters in a row.
+                }
+            }
+            $PrevScript = $Script;
+            $PrevCase = $Case;
+            $PrevHigh = $High;
+        }
+        return $Score;
+    }
+
+    /**
+     * Describes a character, for scoring.
+     *
+     * @param string $Char The character (UTF-8).
+     * @param array $Scripts Names of the scripts to look for.
+     * @return array The script (0 for none), kind of character, case (0 none, 1 lower, 2 upper), and whether it's
+     *      non-ASCII.
+     */
+    private function describeChar(string $Char, array $Scripts): array
+    {
+        $High = \strlen($Char) > 1;
+        $Script = 0;
+        $Case = 0;
+        if (!$High) {
+            if (\ctype_alpha($Char)) {
+                return [1, 0, \ctype_lower($Char) ? 1 : 2, false];
+            }
+            return [0, 0, 0, false];
+        }
+        foreach ($Scripts as $Number => $Name) {
+            if (\preg_match('/^\p{' . $Name . '}$/u', $Char)) {
+                $Script = $Number + 1;
+                break;
+            }
+        }
+        if (\preg_match('/^\p{Ll}$/u', $Char)) {
+            $Case = 1;
+        } elseif (\preg_match('/^\p{Lu}$/u', $Char)) {
+            $Case = 2;
+        }
+        if (\preg_match('/^[\p{Cc}\p{Co}\p{Cn}\p{Cs}]$/u', $Char)) {
+            return [$Script, 1, $Case, true];
+        }
+        $Code = \unpack('N', (string)\iconv('UTF-8', 'UTF-32BE', $Char))[1];
+        if (isset(self::$CommonLetters[$Case === 2 ? $this->lowerCase($Char, $Code) : $Char])) {
+            $Kind = 2;
+        } elseif (\preg_match('/^\p{Mn}$/u', $Char)) {
+            $Kind = 3;
+        } elseif ($Script === 7 && ($Code < 0x4E00 || $Code > 0x9FFF)) {
+            $Kind = 7;
+        } elseif ($Script === 9 && $Code >= 0xFF66 && $Code <= 0xFF9F) {
+            $Kind = 8;
+        } elseif ($Script === 10) {
+            $Kind = 5;
+        } elseif ($Script !== 0) {
+            $Kind = 4;
+        } elseif (\preg_match('/^[\x{3000}-\x{303F}\x{FF00}-\x{FF65}\x{2010}-\x{2027}€«»¿¡]$/u', $Char)) {
+            $Kind = 6;
+        } else {
+            $Kind = 9;
+        }
+        if ($Code > 0xFF && !($Code & 0xFF) && $Kind !== 2 && $Kind !== 6 && !($Code >= 0x2000 && $Code <= 0x206F)) {
+            $Kind = 10;
+        }
+        return [$Script, $Kind, $Case, true];
+    }
+
+    /**
+     * Approximates lowercasing for some alphabets (without needing mbstring).
+     *
+     * @param string $Char The character (UTF-8).
+     * @param int $Code The code point of the character.
+     * @return string The lowercase character (or the same character, when unsure).
+     */
+    private function lowerCase(string $Char, int $Code): string
+    {
+        if (
+            $Code >= 0x410 && $Code <= 0x42F ||
+            $Code >= 0x391 && $Code <= 0x3A9 ||
+            $Code >= 0xC0 && $Code <= 0xDE && $Code !== 0xD7
+        ) {
+            $Code += 0x20;
+        } elseif ($Code >= 0x400 && $Code <= 0x40F) {
+            $Code += 0x50;
+        } elseif ($Code >= 0x100 && $Code <= 0x17F && !($Code & 1)) {
+            $Code++;
+        } else {
+            return $Char;
+        }
+        return (string)\iconv('UTF-32BE', 'UTF-8', \pack('N', $Code));
+    }
+
+    /**
+     * Chooses between candidates by scoring them (see "scoreText"). Called by normalise when UseScoring is true.
+     *
+     * @param string $String The originally supplied string.
+     * @param array $Valid Valid candidates (encoding => string in the NormaliseTo encoding).
+     * @return string The normalised string (or the original, if no choice could be made).
+     */
+    private function normaliseByScore(string $String, array $Valid): string
+    {
+        $Length = $this->Len;
+        $Ranked = [];
+        $Order = 0;
+        foreach ($Valid as $Encoding => $Attempt) {
+            $Utf8 = $this->NormaliseTo === 'UTF-8' ? $Attempt : @\iconv($this->NormaliseTo, 'UTF-8', $Attempt);
+            if ($Utf8 === false) {
+                continue;
+            }
+            $Ranked[$Encoding] = [$this->scoreText($Utf8), $Order++, $Attempt, $Utf8];
+        }
+        \uasort($Ranked, function (array $A, array $B): int {
+            return $B[0] <=> $A[0] ?: $A[1] <=> $B[1];
+        });
+        /** UTF-16/32 text nearly always contains NULs; mostly printable ASCII without any is something else. */
+        if (\strpos($String, "\0") === false && \preg_match_all('~[\x20-\x7E]~', $String) > 0.85 * \strlen($String)) {
+            foreach (\array_keys($Ranked) as $Encoding) {
+                if (\strncmp($Encoding, 'UTF-16', 6) === 0 || \strncmp($Encoding, 'UTF-32', 6) === 0) {
+                    unset($Ranked[$Encoding]);
+                }
+            }
+        }
+        $Best = $Ranked ? \reset($Ranked) : null;
+        $BestEncoding = $Ranked ? \key($Ranked) : '';
+
+        /** When everything is ASCII, there isn't anything to decide. */
+        if ($Best !== null && !\preg_match('~[^\x00-\x7F]~', $Best[3])) {
+            $this->Last = $BestEncoding;
+            return $Best[2];
+        }
+
+        /**
+         * Try splitting the string into parts and normalising the parts individually, in case the string contains
+         * multiple encodings. The result is used when it looks more plausible than the best single candidate.
+         */
+        if ($this->SplitDepth < 3) {
+            foreach ($this->delimiters() as $Delimiter) {
+                if (($Count = \substr_count($String, $Delimiter)) && $Count < $this->Segments) {
+                    $this->SplitDepth++;
+                    $Segments = \explode($Delimiter, $String);
+                    foreach ($Segments as &$Segment) {
+                        $Segment = $this->normalise($Segment);
+                    }
+                    unset($Segment);
+                    $this->SplitDepth--;
+                    $NewString = \implode($Delimiter, $Segments);
+                    $this->Len = $Length;
+                    $NewUtf8 = $this->NormaliseTo === 'UTF-8' ?
+                        $NewString : @\iconv($this->NormaliseTo, 'UTF-8', $NewString);
+                    if ($NewString !== $String && $NewUtf8 !== false && \preg_match('//u', $NewUtf8) && (
+                        $Best === null || $this->scoreText($NewUtf8) > $Best[0] + 0.5 * \iconv_strlen($NewUtf8, 'UTF-8')
+                    )) {
+                        $this->Last = 'Mixed';
+                        return $NewString;
+                    }
+                    break;
+                }
+            }
+        }
+
+        /** Nothing plausible, or nothing at all. */
+        $this->Len = $Length;
+        if ($Best === null || $Best[0] / \max(1, \iconv_strlen($Best[3], 'UTF-8')) < -1) {
+            $this->Last = '';
+            return $String;
+        }
+        $this->Last = $BestEncoding;
+        return $Best[2];
+    }
+
+    /**
+     * Delimiters at which a string may be split, to normalise the parts separately.
+     *
+     * @return array The delimiters.
+     */
+    private function delimiters(): array
+    {
+        return [
+            "\xEF\xBF\xBD",
+            "\0\0\0\0",
+            "\0\r\0\n",
+            "\r\0\n\0",
+            "\r\n",
+            "\0\r",
+            "\r\0",
+            "\0\n",
+            "\n\0",
+            "\0\0",
+            "\0\t",
+            "\t\0",
+            "\r",
+            "\n",
+            "\t",
+            "\x0A",
+            "\x0B",
+            "\x0C",
+            "\x15",
+            ': ',
+            "\xEF\xBC\x9A",
+            "\x85"
+        ];
+    }
+
+    /**
      * Attempts to normalise a string.
      *
      * @param string $String The string to normalise.
@@ -384,6 +699,11 @@ class Demojibakefier extends CommonAbstract
             return $Valid[$this->NormaliseTo];
         }
 
+        /** When scoring, the candidates are ranked by how plausible the resulting text looks. */
+        if ($this->UseScoring) {
+            return $this->normaliseByScore($String, $Valid);
+        }
+
         /** Okay.. Doesn't conform or can't be reversed. Time to apply weighting and some fuzzy heuristic guesswork. */
         foreach ($Valid as $Key => $Value) {
             $Valid[$Key] = ['String' => $Value, 'Weight' => 0];
@@ -415,30 +735,7 @@ class Demojibakefier extends CommonAbstract
          */
         $Length = $this->Len;
         $Last = $this->Last;
-        foreach ([
-            "\xEF\xBF\xBD",
-            "\0\0\0\0",
-            "\0\r\0\n",
-            "\r\0\n\0",
-            "\r\n",
-            "\0\r",
-            "\r\0",
-            "\0\n",
-            "\n\0",
-            "\0\0",
-            "\0\t",
-            "\t\0",
-            "\r",
-            "\n",
-            "\t",
-            "\x0A",
-            "\x0B",
-            "\x0C",
-            "\x15",
-            ': ',
-            "\xEF\xBC\x9A",
-            "\x85"
-        ] as $Delimiter) {
+        foreach ($this->delimiters() as $Delimiter) {
             if (($Count = \substr_count($String, $Delimiter)) && $Count < $this->Segments) {
                 $Segments = \explode($Delimiter, $String);
                 foreach ($Segments as &$Segment) {
